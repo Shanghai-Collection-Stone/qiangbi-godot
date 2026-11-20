@@ -1,4 +1,4 @@
-"""把 Codex 生成的原图（art/source/textures、art/source/labels，约 1024px）加工成游戏用的低分辨率贴图。
+"""从原图生成环境贴图与高清道具标签。
 
 步骤：按目标比例居中裁切 → 需要平铺的做交叉淡化无缝处理 → 面积平均缩小 → 调亮度/饱和度 →
 特效贴图用亮度生成 alpha → 写到 art/textures/<名字>.png。
@@ -11,37 +11,43 @@ import os
 import bpy
 import numpy as np
 
+#: 贴图加工定位到的项目根目录
+#: @keyword-en project-root, art
+#: @keyword-cn 项目根目录, 美术资源
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+#: 贴图和标签原图的输入目录
+#: @keyword-en source-images, art
+#: @keyword-cn 原图目录, 美术资源
 SOURCE_DIR = os.path.join(ROOT, "art", "source")
+#: 加工后像素贴图的输出目录
+#: @keyword-en texture-output, art
+#: @keyword-cn 贴图输出, 美术资源
 OUT_DIR = os.path.join(ROOT, "art", "textures")
 
 # 名字: (源文件, 输出宽, 输出高, 模式, 亮度, 饱和度)
-# 模式：tile = 双向无缝；tile_x = 只做左右无缝（绕圆柱一圈的标签）；plain = 只缩放；sprite = 黑底特效，亮度当 alpha；
-#       decal = 黑底颜料贴花（法阵、血字），稍亮一点就不透明
+# 模式：tile = 双向无缝；tile_x = 只做左右无缝（绕圆柱一圈的标签）；plain = 只缩放；sprite = 黑底特效，亮度当 alpha。
+# 儿童风格用到的绒毛、墙纸、地板、天空、海报、桌面星星不走这里，由 paint_textures.py 程序绘制。
+#: 各贴图的来源、尺寸、平铺模式和调色参数
+#: @keyword-en texture-specs, art
+#: @keyword-cn 贴图规格, 美术资源
 SPECS = {
-    "felt": ("textures/felt.png", 256, 256, "tile", 0.62, 0.6),
-    "wood": ("textures/wood.png", 128, 128, "tile", 1.0, 0.95),
-    "concrete": ("textures/concrete.png", 256, 256, "tile", 0.9, 0.8),
-    "tiles": ("textures/tiles.png", 256, 256, "plain", 0.8, 0.8),
+    "felt": ("textures/felt.png", 256, 256, "tile", 0.9, 0.95),
+    "wood": ("textures/wood.png", 128, 128, "tile", 1.3, 0.9),
     "metal": ("textures/metal.png", 128, 128, "tile", 1.0, 0.7),
     "rust": ("textures/rust.png", 128, 128, "tile", 0.85, 0.85),
     "cloth": ("textures/cloth.png", 128, 128, "tile", 1.0, 0.8),
-    "skin": ("textures/skin_deep.png", 256, 256, "tile", 1.0, 0.9),
-    "tentacle": ("textures/tentacle.png", 64, 96, "tile", 1.0, 1.0),
-    "flesh": ("textures/flesh.png", 128, 128, "tile", 0.9, 1.0),
-    "sigil": ("labels/sigil.png", 192, 192, "decal", 1.0, 1.0),
-    "scrawl": ("labels/scrawl.png", 192, 128, "decal", 1.0, 1.0),
-    "leather": ("textures/leather.png", 128, 128, "tile", 1.0, 0.9),
-    "cigs": ("labels/cigs.png", 64, 96, "plain", 1.0, 1.0),
-    "beer": ("labels/beer.png", 128, 64, "tile_x", 1.0, 1.0),
-    "pills": ("labels/pills.png", 128, 64, "tile_x", 1.0, 1.0),
-    "phone": ("labels/phone.png", 64, 96, "plain", 1.0, 1.0),
-    "inverter": ("labels/inverter.png", 96, 96, "plain", 1.0, 1.0),
+    "cigs": ("labels/cigs.png", 256, 384, "plain", 1.0, 1.0),
+    "beer": ("labels/beer.png", 512, 256, "tile_x", 1.0, 1.0),
+    "pills": ("labels/pills.png", 512, 256, "tile_x", 1.0, 1.0),
+    "phone": ("labels/phone.png", 256, 384, "plain", 1.0, 1.0),
+    "inverter": ("labels/inverter.png", 384, 384, "plain", 1.0, 1.0),
     "shell_hull": ("labels/shell_hull.png", 64, 96, "tile_x", 1.0, 0.0),
-    "poster": ("labels/poster_cult.png", 96, 144, "plain", 0.9, 0.9),
     "muzzle_flash": ("labels/muzzle_flash.png", 128, 128, "sprite", 1.0, 1.0),
     "smoke": ("labels/smoke.png", 128, 128, "sprite", 1.0, 0.0),
 }
+#: 无缝处理使用的边缘交叉淡化比例
+#: @keyword-en seam-band, art
+#: @keyword-cn 接缝淡化, 美术资源
 SEAM_BAND = 0.12
 
 def load_rgba(path):
@@ -152,17 +158,6 @@ def sprite_alpha(arr):
     arr[..., :3] = np.clip(rgb / np.maximum(a[..., None], 1e-3), 0.0, 1.0)
     return arr
 
-def decal_alpha(arr):
-    """黑底贴花（法阵、血字）：暗红颜料本身就不亮，所以亮度只要过一点阈值就基本不透明，颜色反预乘回去。
-    @keyword-en decal-alpha, paint-mask
-    @keyword-cn 贴花透明, 颜料遮罩
-    """
-    rgb = arr[..., :3]
-    a = np.clip((rgb.max(-1) - 0.07) * 4.0, 0.0, 1.0)
-    arr[..., 3] = a
-    arr[..., :3] = np.clip(rgb / np.maximum(a[..., None], 1e-3), 0.0, 1.0)
-    return arr
-
 def process(name, spec):
     """按 SPECS 里的一行加工一张贴图并写出。源文件不存在时跳过。
 
@@ -183,10 +178,8 @@ def process(name, spec):
     arr = grade(downscale(arr, w, h), brightness, saturation)
     if mode == "sprite":
         arr = sprite_alpha(arr)
-    elif mode == "decal":
-        arr = decal_alpha(arr)
     out = os.path.join(OUT_DIR, name + ".png")
-    save_rgba(arr, out, alpha=mode in ("sprite", "decal"))
+    save_rgba(arr, out, alpha=mode == "sprite")
     print("TEXTURE", name, w, h, mode)
 
 def main():
@@ -199,4 +192,5 @@ def main():
     for name, spec in SPECS.items():
         process(name, spec)
 
-main()
+if __name__ == "__main__":
+    main()

@@ -4,8 +4,17 @@ extends SceneTree
 ##   godot --headless --path . -s tests/ui_autoplay.gd
 ## 在有显示的环境下加 `-- --shots=<目录>` 会以正常速度运行并定时截图。
 
+## 完整自动对局的最低盘数
+## @keyword-en min-games, ui-autoplay
+## @keyword-cn 完整自动对局的最低盘数, 自动测试
 const MIN_GAMES := 3
+## 等待道具出现时的最高盘数
+## @keyword-en max-games, ui-autoplay
+## @keyword-cn 等待道具出现时的最高盘数, 自动测试
 const MAX_GAMES := 12
+## 自动对局的总超时时间
+## @keyword-en timeout-msec, ui-autoplay
+## @keyword-cn 自动对局的总超时时间, 自动测试
 const TIMEOUT_MSEC := 400000
 
 var main: Control
@@ -19,6 +28,9 @@ var elapsed := 0.0
 var started_at := 0
 
 
+## 加载真实场景、携测试卡进入菜单并设置自动测试倍率
+## @keyword-en initialize, ui-autoplay
+## @keyword-cn 加载真实场景并设置自动测试倍率, 自动测试
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
@@ -28,8 +40,12 @@ func _initialize() -> void:
 	started_at = Time.get_ticks_msec()
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	main._on_card_read.call_deferred("UI-TEST", {"event": "card_read"})
 
 
+## 自动提交动作并检查对局达到结束条件
+## @keyword-en process, ui-autoplay
+## @keyword-cn 自动提交动作并检查对局达到结束条件, 自动测试
 func _process(delta: float) -> bool:
 	elapsed += delta
 	if shots_dir != "" and elapsed >= next_shot:
@@ -63,6 +79,9 @@ func _process(delta: float) -> bool:
 	return false
 
 
+## 按用户指定目录保存可选的对局画面
+## @keyword-en screenshot, ui-autoplay
+## @keyword-cn 按用户指定目录保存可选的对局画面, 自动测试
 func _screenshot() -> void:
 	var img := root.get_texture().get_image()
 	if img == null:

@@ -6,7 +6,6 @@
 """
 
 import math
-import random
 import os
 import sys
 
@@ -37,6 +36,7 @@ def make_materials():
         "rust": kit.material("rust", (0.35, 0.17, 0.08), 0.9, 0.3, preview_texture="rust.png"),
         "red_paint": kit.material("red_paint", (0.45, 0.05, 0.03), 0.6, 0.0),
         "brass": kit.material("brass", (0.8, 0.6, 0.22), 0.35, 0.8),
+        "boost_card": kit.material("boost_card", (1.0, 1.0, 1.0), 0.85, 0.0, preview_texture="boost_card.png"),
         "phone": kit.material("phone", (0.05, 0.05, 0.05), 0.5, 0.0, preview_texture="phone.png"),
         "inverter": kit.material("inverter", (0.15, 0.12, 0.18), 0.5, 0.4, preview_texture="inverter.png"),
         "inverter_glow": kit.material("inverter_glow", (0.6, 0.3, 0.9), 0.25, 0.0, emission=(0.6, 0.3, 0.9)),
@@ -84,7 +84,7 @@ def polygon_prism(name, outline, bottom, top, mat):
 
 
 def label_quad(name, width, length, y, center, mat, top_toward_negative_z=True):
-    """创建整张竖版标签铺满的朝上矩形面。
+    """将整张标签映射到朝上的矩形面，保持原始 UV 方向。
     @keyword-en label-quad, full-image-uv
     @keyword-cn 标签面, 整图UV
     """
@@ -99,6 +99,7 @@ def label_quad(name, width, length, y, center, mat, top_toward_negative_z=True):
     coords = ((0, 1), (1, 1), (1, 0), (0, 0)) if top_toward_negative_z else ((0, 0), (1, 0), (1, 1), (0, 1))
     for loop, coord in zip(mesh.polygons[0].loop_indices, coords):
         uv.data[loop].uv = coord
+    mesh.flip_normals()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     kit.assign(obj, mat)
@@ -115,7 +116,7 @@ def label_disk(name, radius, y, center, mat, segments=20):
     for i in range(segments):
         a = math.tau * i / segments
         verts.append(tuple(kit.g(cx + radius * math.cos(a), y, cz + radius * math.sin(a))))
-    faces = [(0, i + 1, (i + 1) % segments + 1) for i in range(segments)]
+    faces = [(0, (i + 1) % segments + 1, i + 1) for i in range(segments)]
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(verts, [], faces)
     uv = mesh.uv_layers.new(name="UVMap")
@@ -241,47 +242,15 @@ def rounded_outline(cx, cz, half_x, half_z, power, segments=28):
     return pts
 
 
-def blot(cx, cz, radius, seed, points=9):
-    """不规则的小斑块轮廓（锈斑用）。
-    @keyword-en irregular-blot, rust-patch
-    @keyword-cn 不规则斑块, 锈斑
-    """
-    rnd = random.Random(seed)
-    return [(cx + radius * rnd.uniform(0.55, 1.0) * math.cos(2 * math.pi * i / points) * 1.6,
-             cz + radius * rnd.uniform(0.55, 1.0) * math.sin(2 * math.pi * i / points))
-            for i in range(points)]
 
-
-def build_saw(m):
-    """构建平放的小手锯：梯形锯片下沿一排三角锯齿（朝 +z），根部插进带握孔的红色 D 形锯柄，
-    三颗黄铜铆钉，锯片上有不规则锈斑。
-    @keyword-en build-saw, toothed-blade
-    @keyword-cn 构建手锯, 锯齿刀片
+def build_boost(m):
+    """生成印有拳头和向上升级箭头的纸牌。
+    @keyword-en build-boost, upgrade-card
+    @keyword-cn 构建强化道具, 升级卡片
     """
-    blade_y0, blade_y1 = 0.0068, 0.0093
-    root_x, tip_x = -0.042, 0.092
-    back_z = -0.022
-    root_edge, tip_edge = 0.027, 0.006
-    teeth = 16
-    slope = (tip_edge - root_edge) / (tip_x - root_x)
-    outline = [(root_x, back_z), (tip_x - 0.006, back_z), (tip_x, back_z + 0.006), (tip_x, tip_edge - 0.002)]
-    for i in range(teeth, 0, -1):
-        x1 = root_x + 0.012 + (tip_x - 0.004 - root_x - 0.012) * i / teeth
-        x0 = root_x + 0.012 + (tip_x - 0.004 - root_x - 0.012) * (i - 1) / teeth
-        outline.append((x1, root_edge + slope * (x1 - root_x)))
-        outline.append(((x0 + x1) / 2 + 0.001, root_edge + slope * ((x0 + x1) / 2 - root_x) + 0.0045))
-    outline.append((root_x + 0.012, root_edge))
-    outline.append((root_x, root_edge))
-    parts = [polygon_prism("blade", outline, blade_y0, blade_y1, m["metal_bright"])]
-    for i, (cx, cz, r) in enumerate(((0.012, -0.006, 0.008), (0.05, 0.002, 0.006), (0.073, -0.012, 0.004))):
-        parts.append(polygon_prism("rust", blot(cx, cz, r, i), blade_y1, blade_y1 + 0.0004, m["rust"]))
-    handle = ring_prism("handle", rounded_outline(-0.061, 0.002, 0.034, 0.031, 3.2),
-                        rounded_outline(-0.066, 0.004, 0.0165, 0.0125, 2.6), 0.0, 0.0165, m["red_paint"])
-    kit.add_bevel(handle, 0.0025, 2)
-    parts.append(handle)
-    for z in (-0.017, -0.001, 0.015):
-        parts.append(kit.cylinder("rivet", 0.0032, 0.0185, (-0.036, 0.00825, z), "y", m["brass"], 10))
-    return finish_item(parts, "saw")
+    base = kit.box("CardStock", (0.109, 0.011, 0.153), (0, 0.0055, 0), m["paper"], bevel=0.005)
+    face = label_quad("UpgradeArt", 0.102, 0.145, 0.0115, (0, 0), m["boost_card"])
+    return finish_item([base, face], "saw")
 
 
 def build_handcuffs(m):
@@ -370,7 +339,7 @@ def main():
     mats = make_materials()
     builders = (
         ("magnifier", build_magnifier), ("cigarette", build_cigarette),
-        ("beer", build_beer), ("saw", build_saw),
+        ("beer", build_beer), ("saw", build_boost),
         ("handcuffs", build_handcuffs), ("phone", build_phone),
         ("inverter", build_inverter), ("medicine", build_medicine),
     )

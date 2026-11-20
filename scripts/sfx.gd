@@ -1,8 +1,14 @@
+## 合成游戏音效并管理背景音乐和低通滤波
+## @keyword-en game-audio, sfx
+## @keyword-cn 游戏音频, 游戏音效
 class_name Sfx
 extends Node
 ## 音效是程序合成的；背景音乐来自 art/music/（OpenGameArt 上的 CC0 曲目）。
 ## 音乐走单独的 Music 总线，总线上挂一个低通滤波器，紧张的时候把音乐压得像隔着水听。
 
+## 程序合成音效的采样率
+## @keyword-en sample-rate, sfx
+## @keyword-cn 采样率, 游戏音效
 const RATE := 22050
 ## 背景音乐：标题/结算用阴冷的氛围曲，对局中用工业节拍
 ## @keyword-cn 背景音乐, 曲目表
@@ -12,10 +18,24 @@ const MUSIC := {
 	"game": preload("res://art/music/omen.ogg"),
 }
 ## 两首曲子的响度不一样（omen 很响），各自的播放音量让它们听起来差不多大，并且压在音效下面
+## @keyword-en music-volume, sfx
+## @keyword-cn 音乐音量, 游戏音效
 const MUSIC_DB := {"menu": -8.0, "game": -15.0}
+## 背景音乐独立使用的音频总线名称
+## @keyword-en music-bus-name, sfx
+## @keyword-cn 音乐总线名, 游戏音效
 const MUSIC_BUS := "Music"
+## 音乐正常播放时的低通截止频率
+## @keyword-en open-cutoff, sfx
+## @keyword-cn 正常截止频率, 游戏音效
 const OPEN_HZ := 20000.0
+## 音乐压闷时的低通截止频率
+## @keyword-en muffled-cutoff, sfx
+## @keyword-cn 压闷截止频率, 游戏音效
 const MUFFLED_HZ := 450.0
+## 音乐交叉淡入淡出的静音基准音量
+## @keyword-en silent-volume, sfx
+## @keyword-cn 静音音量, 游戏音效
 const SILENT_DB := -40.0
 
 var _rng := RandomNumberGenerator.new()
@@ -29,32 +49,33 @@ var _lowpass: AudioEffectLowPassFilter
 var _duck_db := 0.0
 
 
+## 合成全部音效并创建音乐总线和音效播放器池
+## @keyword-en audio-ready, sfx
+## @keyword-cn 音频初始化, 游戏音效
 func _ready() -> void:
 	_rng.seed = 1337
-	_streams["bang"] = _to_stream(_bang())
+	_streams["punch"] = _to_stream(_punch())
 	_streams["click"] = _to_stream(_click())
 	_streams["rack"] = _to_stream(_rack())
 	_streams["insert"] = _to_stream(_insert())
 	_streams["item"] = _to_stream(_item())
 	_streams["heal"] = _to_stream(_heal())
 	_streams["deny"] = _to_stream(_deny())
-	_streams["saw"] = _to_stream(_saw())
+	_streams["boost"] = _to_stream(_boost())
 	_streams["cuff"] = _to_stream(_cuff())
 	_streams["win"] = _to_stream(_win())
 	_streams["lose"] = _to_stream(_lose())
 	_streams["thud"] = _to_stream(_thud())
 	_streams["tick"] = _to_stream(_tick())
-	_streams["splat"] = _to_stream(_splat())
-	# 行刑人中弹的嘶叫：三个形态一个比一个低沉
-	_streams["shriek1"] = _to_stream(_creature(0.75, 560.0, 380.0, 0.35, 0.35))
-	_streams["shriek2"] = _to_stream(_creature(0.85, 300.0, 190.0, 0.5, 0.2))
-	_streams["shriek3"] = _to_stream(_creature(1.0, 130.0, 80.0, 0.65, 0.1))
-	_streams["roar"] = _to_stream(_creature(1.6, 110.0, 70.0, 0.6, 0.08))
-	_streams["rumble"] = _to_stream(_rumble())
-	_streams["shatter"] = _to_stream(_shatter())
-	_streams["squelch"] = _to_stream(_squelch())
-	_streams["ring"] = _to_stream(_ring())
-	_streams["heartbeat"] = _to_stream(_heartbeat())
+	_streams["bonk"] = _to_stream(_bonk())
+	# 行刑人（泰迪熊）挨打的「哎哟」：三套装扮的嗓音一个比一个低一点
+	_streams["squeak1"] = _to_stream(_squeak(0.4, 1250.0))
+	_streams["squeak2"] = _to_stream(_squeak(0.45, 980.0))
+	_streams["squeak3"] = _to_stream(_squeak(0.5, 780.0))
+	_streams["tada"] = _to_stream(_tada())
+	_streams["whoosh"] = _to_stream(_whoosh())
+	_streams["sparkle"] = _to_stream(_sparkle())
+	_streams["tweet"] = _to_stream(_tweet())
 	_build_music_bus()
 	for i in 6:
 		var p := AudioStreamPlayer.new()
@@ -62,6 +83,9 @@ func _ready() -> void:
 		_players.append(p)
 
 
+## 选择空闲播放器播放指定音效并设置音量
+## @keyword-en play-sound, sfx
+## @keyword-cn 播放音效, 游戏音效
 func play(sound: String, volume_db := 0.0) -> void:
 	var player := _players[0]
 	for p in _players:
@@ -77,8 +101,7 @@ func play(sound: String, volume_db := 0.0) -> void:
 ## @keyword-cn 停止音乐, 退出清理
 ## @keyword-en stop-music, exit-cleanup
 func _exit_tree() -> void:
-	_music_player.stop()
-	_music_player.stream = null
+	stop_music()
 
 
 ## Music 总线（带低通滤波器）和音乐播放器
@@ -120,6 +143,19 @@ func play_music(track: String, fade := 1.2) -> void:
 	_music_tween.tween_property(_music_player, "volume_db", MUSIC_DB[track] + _duck_db, fade)
 
 
+## 停止背景曲和待执行的切歌，给教学语音留出空间。
+## @keyword-en stop-background-music, narration-space
+## @keyword-cn 停止背景音乐, 教学语音
+func stop_music() -> void:
+	if _music_tween:
+		_music_tween.kill()
+	_music = ""
+	if _music_player:
+		_music_player.stop()
+		_music_player.stream = null
+		_music_player.volume_db = SILENT_DB
+
+
 ## 把音乐压低成闷声（低通 + 降音量），用在扣扳机前那一下的紧张感；on 为 false 时恢复
 ## @keyword-cn 音乐压低, 低通滤波
 ## @keyword-en muffle-music, lowpass-duck
@@ -139,6 +175,9 @@ func _set_cutoff(t: float, from_hz: float, to_hz: float) -> void:
 	_lowpass.cutoff_hz = exp(lerpf(log(from_hz), log(to_hz), t))
 
 
+## 归一化浮点采样并编码成单声道十六位音频
+## @keyword-en samples-to-stream, sfx
+## @keyword-cn 采样转音频, 游戏音效
 func _to_stream(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var peak := 0.0001
 	for v in samples:
@@ -155,35 +194,46 @@ func _to_stream(samples: PackedFloat32Array) -> AudioStreamWAV:
 	return stream
 
 
+## 按采样率创建指定时长的浮点采样缓冲区
+## @keyword-en sample-buffer, sfx
+## @keyword-cn 采样缓冲, 游戏音效
 func _buffer(seconds: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(int(seconds * RATE))
 	return out
 
 
+## 生成一个正负一之间的随机噪声采样
+## @keyword-en noise-sample, sfx
+## @keyword-cn 噪声采样, 游戏音效
 func _noise() -> float:
 	return _rng.randf_range(-1.0, 1.0)
 
 
 ## 金属撞击声：一小段噪声加一个快速衰减的音调
+## @keyword-en metal-clack, sfx
+## @keyword-cn 金属撞击, 游戏音效
 func _clack(t: float, freq: float) -> float:
 	if t < 0.0:
 		return 0.0
 	return _noise() * exp(-t * 260.0) * 0.7 + sin(TAU * freq * t) * exp(-t * 60.0) * 0.35
 
 
-func _bang() -> PackedFloat32Array:
-	var out := _buffer(1.0)
-	var lp := 0.0
+## 合成拳套弹簧弹出时滑动的音高和短促机械声。
+## @keyword-en spring-sound, punch-sound
+## @keyword-cn 弹簧音效, 出拳音效
+func _punch() -> PackedFloat32Array:
+	var out := _buffer(0.34)
 	for i in out.size():
 		var t := float(i) / RATE
-		var n := _noise()
-		lp += lerpf(0.9, 0.03, minf(t * 4.0, 1.0)) * (n - lp)
-		var thump := sin(TAU * (70.0 - 30.0 * t) * t) * exp(-t * 8.0)
-		out[i] = 0.9 * lp * exp(-t * 4.5) + 0.8 * thump + 0.6 * n * exp(-t * 120.0)
+		var twang := sin(TAU * (270.0 * t + 65.0 * (1.0 - exp(-t * 12.0)) / 12.0))
+		out[i] = twang * exp(-t * 13.0) * 0.65 + _clack(t, 420.0) * 0.35
 	return out
 
 
+## 合成空包弹击发时的机械咔嗒声
+## @keyword-en blank-click, sfx
+## @keyword-cn 空弹咔嗒, 游戏音效
 func _click() -> PackedFloat32Array:
 	var out := _buffer(0.15)
 	for i in out.size():
@@ -192,6 +242,9 @@ func _click() -> PackedFloat32Array:
 	return out
 
 
+## 合成泵动护木往返拉动的机械声
+## @keyword-en rack-sound, sfx
+## @keyword-cn 拉栓音效, 游戏音效
 func _rack() -> PackedFloat32Array:
 	var out := _buffer(0.35)
 	var lp := 0.0
@@ -204,6 +257,9 @@ func _rack() -> PackedFloat32Array:
 	return out
 
 
+## 合成一发子弹装入枪中的短促声
+## @keyword-en insert-sound, sfx
+## @keyword-cn 装弹音效, 游戏音效
 func _insert() -> PackedFloat32Array:
 	var out := _buffer(0.09)
 	for i in out.size():
@@ -211,6 +267,9 @@ func _insert() -> PackedFloat32Array:
 	return out
 
 
+## 合成拿起道具时的提示音
+## @keyword-en item-sound, sfx
+## @keyword-cn 道具音效, 游戏音效
 func _item() -> PackedFloat32Array:
 	var out := _buffer(0.2)
 	for i in out.size():
@@ -220,6 +279,9 @@ func _item() -> PackedFloat32Array:
 	return out
 
 
+## 合成恢复生命时的上行提示音
+## @keyword-en heal-sound, sfx
+## @keyword-cn 回血音效, 游戏音效
 func _heal() -> PackedFloat32Array:
 	var out := _buffer(0.4)
 	for i in out.size():
@@ -228,6 +290,9 @@ func _heal() -> PackedFloat32Array:
 	return out
 
 
+## 合成道具无法使用时的提示音
+## @keyword-en deny-sound, sfx
+## @keyword-cn 拒绝音效, 游戏音效
 func _deny() -> PackedFloat32Array:
 	var out := _buffer(0.2)
 	for i in out.size():
@@ -236,17 +301,20 @@ func _deny() -> PackedFloat32Array:
 	return out
 
 
-func _saw() -> PackedFloat32Array:
-	var out := _buffer(0.6)
-	var lp := 0.0
+## 合成装上大号拳套时的两声扣合。
+## @keyword-en glove-swap-sound, double-click
+## @keyword-cn 换拳套音效, 双重扣合
+func _boost() -> PackedFloat32Array:
+	var out := _buffer(0.24)
 	for i in out.size():
 		var t := float(i) / RATE
-		var n := _noise()
-		lp += 0.3 * (n - lp)
-		out[i] = (n - lp) * maxf(0.0, sin(TAU * 5.0 * t))
+		out[i] = _clack(t, 470.0) * 0.65 + _clack(t - 0.09, 690.0)
 	return out
 
 
+## 合成手铐合拢的金属声
+## @keyword-en cuff-sound, sfx
+## @keyword-cn 手铐音效, 游戏音效
 func _cuff() -> PackedFloat32Array:
 	var out := _buffer(0.45)
 	for i in out.size():
@@ -256,6 +324,9 @@ func _cuff() -> PackedFloat32Array:
 	return out
 
 
+## 合成胜利时的上行旋律
+## @keyword-en win-sound, sfx
+## @keyword-cn 胜利音效, 游戏音效
 func _win() -> PackedFloat32Array:
 	var out := _buffer(0.9)
 	var notes := [330.0, 415.3, 493.9]
@@ -267,14 +338,28 @@ func _win() -> PackedFloat32Array:
 	return out
 
 
+## 输了：「哇——哇——哇——哇——」四个往下走的音，最后一个拖长带颤音（伤心长号）
+## @keyword-cn 伤心长号, 失败音效
+## @keyword-en sad-trombone, lose-sound
 func _lose() -> PackedFloat32Array:
-	var out := _buffer(1.6)
+	var out := _buffer(2.2)
+	var notes := [392.0, 370.0, 349.2, 329.6]
+	var phase := 0.0
 	for i in out.size():
 		var t := float(i) / RATE
-		out[i] = (sin(TAU * 55.0 * t) + sin(TAU * 58.0 * t) + 0.3 * sin(TAU * 110.0 * t)) * sin(PI * t / 1.6)
+		var k := mini(int(t / 0.4), notes.size() - 1)
+		var lt := t - k * 0.4
+		var f: float = notes[k] * (1.0 + (0.02 * sin(TAU * 6.0 * lt) if k == notes.size() - 1 else 0.0))
+		phase = fmod(phase + f / RATE, 1.0)
+		var env := minf(lt / 0.04, 1.0) * (exp(-lt * 1.2) if k == notes.size() - 1 else maxf(0.0, 1.0 - lt / 0.38))
+		# 方波加一点二次谐波，像铜管乐器
+		out[i] = (signf(sin(TAU * phase)) * 0.35 + sin(TAU * phase * 2.0) * 0.3) * env
 	return out
 
 
+## 合成道具落桌时的低沉碰撞声
+## @keyword-en thud-sound, sfx
+## @keyword-cn 落桌音效, 游戏音效
 func _thud() -> PackedFloat32Array:
 	var out := _buffer(0.18)
 	for i in out.size():
@@ -294,108 +379,99 @@ func _tick() -> PackedFloat32Array:
 	return out
 
 
-## 打进肉里的闷响：低频一撞加一团湿漉漉的噪声
-## @keyword-cn 血肉闷响, 中弹声
-## @keyword-en flesh-impact, splat-sound
-func _splat() -> PackedFloat32Array:
+## 卡通的「咚」：一个从高往低急滑的音调（像敲在玩具上），加一下很短的木头敲击
+## @keyword-cn 卡通撞击, 中弹声
+## @keyword-en cartoon-bonk, hit-sound
+func _bonk() -> PackedFloat32Array:
 	var out := _buffer(0.35)
-	var lp := 0.0
+	var phase := 0.0
 	for i in out.size():
 		var t := float(i) / RATE
-		lp += 0.25 * (_noise() - lp)
-		out[i] = sin(TAU * (95.0 - 60.0 * t) * t) * exp(-t * 14.0) + lp * exp(-t * 11.0) * 1.4
+		phase = fmod(phase + (180.0 + 700.0 * exp(-t * 18.0)) / RATE, 1.0)
+		out[i] = sin(TAU * phase) * exp(-t * 9.0) + _clack(t, 900.0) * 0.5
 	return out
 
 
-## 怪物的嘶叫：锯齿波从 f_from 滑到 f_to，带颤音、粗糙的随机抖动（rough）和气声，
-## 再过一个单极点低通（lp 越小越闷）。行刑人三个形态的叫声和变身时的咆哮都用它
-## @keyword-cn 怪物嘶叫, 咆哮
-## @keyword-en creature-shriek, roar
-func _creature(seconds: float, f_from: float, f_to: float, rough: float, lp: float) -> PackedFloat32Array:
+## 泰迪熊的「哎哟」：像捏了一下发声玩具——音调先往上一挑再往下落，带一点颤音和气声
+## @keyword-cn 哎哟声, 玩具吱声
+## @keyword-en squeak-ouch, toy-squeak
+func _squeak(seconds: float, pitch: float) -> PackedFloat32Array:
 	var out := _buffer(seconds)
 	var phase := 0.0
-	var jitter := 0.0
-	var low := 0.0
 	for i in out.size():
 		var t := float(i) / RATE
 		var k := t / seconds
-		jitter += 0.002 * (_noise() - jitter * 0.01)
-		var f := lerpf(f_from, f_to, k) * (1.0 + 0.06 * sin(TAU * 7.0 * t) + rough * 0.15 * jitter)
+		var bend := 1.0 + 0.35 * sin(PI * minf(k * 1.6, 1.0)) - 0.25 * k
+		var f := pitch * bend * (1.0 + 0.03 * sin(TAU * 11.0 * t))
 		phase = fmod(phase + f / RATE, 1.0)
-		var raw := (2.0 * phase - 1.0) + 0.5 * signf(sin(TAU * phase * 2.0)) + rough * _noise() * 0.6
-		low += lp * (raw - low)
-		var env := minf(t / 0.03, 1.0) * pow(1.0 - k, 1.5)
-		out[i] = low * env
+		var tone := sin(TAU * phase) + 0.25 * sin(TAU * phase * 2.0) + 0.08 * _noise()
+		out[i] = tone * minf(t / 0.015, 1.0) * pow(1.0 - k, 1.2)
 	return out
 
 
-## 变身前的地鸣：很低的隆隆声慢慢涌上来再退下去
-## @keyword-cn 地鸣, 低频隆隆
-## @keyword-en rumble, low-drone
-func _rumble() -> PackedFloat32Array:
-	var out := _buffer(2.2)
-	var lp := 0.0
+## 换装完成的「当当当——当！」：C 大调的分解和弦往上走，最后一个音拖长
+## @keyword-cn 当当当, 换装完成
+## @keyword-en tada-fanfare, costume-done
+func _tada() -> PackedFloat32Array:
+	var out := _buffer(1.1)
+	var notes := [523.3, 659.3, 784.0, 1046.5]
 	for i in out.size():
 		var t := float(i) / RATE
-		lp += 0.01 * (_noise() - lp)
-		out[i] = (lp * 8.0 + 0.4 * sin(TAU * 41.0 * t)) * sin(PI * t / 2.2)
+		var k := mini(int(t / 0.11), notes.size() - 1)
+		var lt := t - k * 0.11
+		var f: float = notes[k]
+		var env := exp(-lt * (2.5 if k == notes.size() - 1 else 9.0))
+		out[i] = (sin(TAU * f * t) + 0.35 * signf(sin(TAU * f * t)) * 0.5 + 0.2 * sin(TAU * f * 2.0 * t)) * env
 	return out
 
 
-## 白瓷碎裂：几下错开的清脆噪声和高频的叮当
-## @keyword-cn 瓷器碎裂, 碎片声
-## @keyword-en porcelain-shatter, break-sound
-func _shatter() -> PackedFloat32Array:
-	var out := _buffer(0.7)
-	var hits := [0.0, 0.05, 0.09, 0.16, 0.27, 0.4]
-	var pitches := [3100.0, 4700.0, 3900.0, 5600.0, 4300.0, 6100.0]
-	var hp := 0.0
+## 换装开始的魔法「咻——」：一团噪声的音调从低扫到高再落下，叠一点闪烁的高音
+## @keyword-cn 魔法咻声, 换装开始
+## @keyword-en magic-whoosh, costume-start
+func _whoosh() -> PackedFloat32Array:
+	var out := _buffer(0.9)
+	var low := 0.0
 	for i in out.size():
 		var t := float(i) / RATE
-		var n := _noise()
-		hp += 0.5 * (n - hp)
+		var k := t / 0.9
+		var cut := 0.02 + 0.5 * sin(PI * k)
+		low += cut * (_noise() - low)
+		var shimmer := sin(TAU * (1800.0 + 1600.0 * k) * t) * 0.15 * sin(PI * k)
+		out[i] = (low * 1.4 + shimmer) * sin(PI * k)
+	return out
+
+
+## 新装扮弹出来时的「叮叮叮」：几下错开的高音铃声（五声音阶里随机挑的音）
+## @keyword-cn 叮叮铃声, 闪亮
+## @keyword-en sparkle-chime, twinkle-sound
+func _sparkle() -> PackedFloat32Array:
+	var out := _buffer(0.9)
+	var pitches := [1318.5, 1568.0, 1760.0, 2093.0, 2349.3, 2637.0]
+	var hits := []
+	for k in 7:
+		hits.append([k * 0.08 + _rng.randf_range(0.0, 0.03), pitches[_rng.randi_range(0, pitches.size() - 1)]])
+	for i in out.size():
+		var t := float(i) / RATE
 		var v := 0.0
-		for h in hits.size():
-			var lt: float = t - hits[h]
+		for h in hits:
+			var lt: float = t - h[0]
 			if lt >= 0.0:
-				v += ((n - hp) * exp(-lt * 70.0) + 0.5 * sin(TAU * pitches[h] * lt) * exp(-lt * 25.0)) / (1.0 + h * 0.3)
+				v += sin(TAU * h[1] * lt) * exp(-lt * 9.0) + 0.3 * sin(TAU * h[1] * 2.7 * lt) * exp(-lt * 20.0)
 		out[i] = v
 	return out
 
 
-## 触手长出来的湿黏声：被低频随机起伏调制的闷噪声
-## @keyword-cn 湿黏声, 触手生长
-## @keyword-en squelch, tentacle-grow
-func _squelch() -> PackedFloat32Array:
-	var out := _buffer(1.2)
-	var lp := 0.0
-	var wob := 0.0
+## 晕乎乎的「啾啾」：小鸟叫似的高音往上滑两下，重复三次
+## @keyword-cn 小鸟啾啾, 晕眩声
+## @keyword-en dizzy-tweet, bird-chirp
+func _tweet() -> PackedFloat32Array:
+	var out := _buffer(1.0)
+	var phase := 0.0
 	for i in out.size():
 		var t := float(i) / RATE
-		lp += 0.08 * (_noise() - lp)
-		wob += 0.0015 * (_noise() - wob)
-		out[i] = lp * clampf(0.3 + wob * 40.0, 0.0, 1.0) * sin(PI * t / 1.2)
-	return out
-
-
-## 中弹后的耳鸣：一声细细的高频，两个频率差一点点所以有轻微的拍音，慢慢消失
-## @keyword-cn 耳鸣, 高频鸣响
-## @keyword-en tinnitus, ear-ring
-func _ring() -> PackedFloat32Array:
-	var out := _buffer(2.4)
-	for i in out.size():
-		var t := float(i) / RATE
-		out[i] = (sin(TAU * 3600.0 * t) + 0.6 * sin(TAU * 3607.0 * t)) * minf(t / 0.08, 1.0) * exp(-t * 1.4)
-	return out
-
-
-## 心跳：咚——咚两下
-## @keyword-cn 心跳, 心跳声
-## @keyword-en heartbeat, pulse
-func _heartbeat() -> PackedFloat32Array:
-	var out := _buffer(0.7)
-	for i in out.size():
-		var t := float(i) / RATE
-		var dub := t - 0.24
-		out[i] = sin(TAU * 52.0 * t) * exp(-t * 22.0) + (sin(TAU * 64.0 * dub) * exp(-dub * 26.0) * 0.8 if dub > 0.0 else 0.0)
+		var lt := fmod(t, 0.16)
+		var on := lt < 0.09 and t < 0.96
+		var f := 2200.0 + 1400.0 * (lt / 0.09)
+		phase = fmod(phase + f / RATE, 1.0)
+		out[i] = sin(TAU * phase) * (sin(PI * lt / 0.09) if on else 0.0) * (1.0 - t)
 	return out

@@ -16,9 +16,21 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+#: 建模生产管线定位到的项目根目录
+#: @keyword-en project-root, art
+#: @keyword-cn 项目根目录, 美术资源
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+#: 导出模型的目标目录
+#: @keyword-en model-output, art
+#: @keyword-cn 模型输出, 美术资源
 MODELS_DIR = os.path.join(ROOT, "art", "models")
+#: 预览材质读取像素贴图的目录
+#: @keyword-en texture-input, art
+#: @keyword-cn 贴图输入, 美术资源
 TEXTURES_DIR = os.path.join(ROOT, "art", "textures")
+#: 建模检查图的输出目录
+#: @keyword-en preview-output, art
+#: @keyword-cn 预览输出, 美术资源
 PREVIEWS_DIR = os.path.join(ROOT, "art", "source", "previews")
 
 
@@ -316,75 +328,18 @@ def fill_color(obj, color):
     return obj
 
 
-def tentacle(name, points, radius_root, radius_tip, mat, phase=0.0, sway=0.02, segments=8, steps=6, suckers=None):
-    """触手：沿 Godot 坐标控制点（从根到尖）的 Catmull-Rom 曲线放样成锥管，尖端收成一点。
+def hex_color(h):
+    """把 "#rrggbb"（sRGB，和游戏里 Props.MATERIALS 写的颜色一致）换成 Blender 材质用的线性 (r, g, b)。
 
-    suckers 是吸盘朝向（Godot 方向向量，可省略）。
-    给游戏里的触手着色器用的约定：UV.x 绕一圈 0..1，UV.y 从根 0 到尖 1（也是摆动权重）；
-    顶点色 "Col" 的 R = 摆动相位 phase（0..1），G = 摆动幅度 sway（米）× 10，B = 触手长度（米）÷ 2（着色器按它平铺吸盘贴图）。
-
-    @keyword-en tentacle-tube, sway-convention
-    @keyword-cn 触手, 摆动约定
+    @keyword-en hex-to-linear, srgb-decode
+    @keyword-cn 十六进制颜色, 线性颜色
     """
-    pts = [Vector(g(p)) for p in points]
-    ext = [pts[0] * 2 - pts[1]] + pts + [pts[-1] * 2 - pts[-2]]
-    path = []
-    for i in range(1, len(ext) - 2):
-        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
-        for s in range(steps):
-            t = s / steps
-            path.append(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
-                               + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    path.append(pts[-1])
-    lengths = [0.0]
-    for a, b in zip(path, path[1:]):
-        lengths.append(lengths[-1] + (b - a).length)
-    total = lengths[-1] or 1.0
-    bm = bmesh.new()
-    uv = bm.loops.layers.uv.new("UVMap")
-    col = bm.verts.layers.float_color.new("Col")
-    rings = []
-    normal = None
-    for k, p in enumerate(path):
-        tangent = (path[min(k + 1, len(path) - 1)] - path[max(k - 1, 0)]).normalized()
-        if normal is None:
-            # 贴图中间那一列吸盘在 u = 0.5，也就是 -normal 方向；suckers 给了就让吸盘朝它
-            want = -g(suckers) if suckers is not None else Vector((0, 0, 1))
-            if abs(want.normalized().dot(tangent)) > 0.95:
-                want = Vector((1, 0, 0))
-            normal = (want - tangent * want.dot(tangent)).normalized()
-        normal = (normal - tangent * normal.dot(tangent)).normalized()
-        binormal = tangent.cross(normal)
-        t = lengths[k] / total
-        r = radius_root + (radius_tip - radius_root) * t
-        ring = []
-        for i in range(segments):
-            a = 2.0 * math.pi * i / segments
-            v = bm.verts.new(p + (normal * math.cos(a) + binormal * math.sin(a)) * r)
-            v[col] = (phase, sway * 10.0, min(total / 2.0, 1.0), 1.0)
-            ring.append(v)
-        rings.append((ring, t))
-    tip = bm.verts.new(path[-1] + (path[-1] - path[-2]).normalized() * radius_tip)
-    tip[col] = (phase, sway * 10.0, min(total / 2.0, 1.0), 1.0)
-    for (r0, t0), (r1, t1) in zip(rings, rings[1:]):
-        for i in range(segments):
-            j = (i + 1) % segments
-            face = bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
-            for loop, (u, v) in zip(face.loops, ((i / segments, t0), ((i + 1) / segments, t0),
-                                                 ((i + 1) / segments, t1), (i / segments, t1))):
-                loop[uv].uv = (u, v)
-    last, _ = rings[-1]
-    for i in range(segments):
-        j = (i + 1) % segments
-        face = bm.faces.new((last[i], last[j], tip))
-        for loop, (u, v) in zip(face.loops, ((i / segments, 1.0), ((i + 1) / segments, 1.0), ((i + 0.5) / segments, 1.0))):
-            loop[uv].uv = (u, v)
-    first, _ = rings[0]
-    bm.faces.new(list(reversed(first)))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = mesh_object(name, bm, mat)
-    obj.data.color_attributes.active_color = obj.data.color_attributes["Col"]
-    return obj
+    h = h.lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        c = int(h[i:i + 2], 16) / 255.0
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return tuple(out)
 
 
 def set_origin(obj, point):
@@ -476,7 +431,7 @@ def triangle_count(objs):
 def export_glb(objs, rel_path, vertex_color="MATERIAL"):
     """把 objs（连同它们的子物体）导出为 art/models/<rel_path>.glb，Y 轴朝上，应用修改器，不嵌贴图。
 
-    vertex_color 传 "ACTIVE" 时导出网格当前的颜色属性（行刑人头部的烘焙明暗用）。
+    vertex_color 传 "ACTIVE" 时导出网格当前的颜色属性（需要顶点色的模型用）。
 
     @keyword-en export-glb, gltf-export
     @keyword-cn 导出模型, 导出glb
@@ -491,7 +446,7 @@ def export_glb(objs, rel_path, vertex_color="MATERIAL"):
         o.select_set(True)
         stack.extend(o.children)
         # 用 bmesh 图层建的颜色属性只是「活动」不是「默认渲染」色；不补上的话导出器会先写一层全白的 COLOR_0，
-        # 真正的数据落到 COLOR_1，而 Godot 只读 COLOR_0（面具彩绘、触手摆动参数都会丢）
+        # 真正的数据落到 COLOR_1，而 Godot 只读 COLOR_0（烘焙在顶点色里的明暗会丢）
         if o.type == "MESH":
             colors = o.data.color_attributes
             if colors.active_color_name and colors.default_color_name != colors.active_color_name:

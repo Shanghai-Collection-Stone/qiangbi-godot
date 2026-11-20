@@ -1,18 +1,27 @@
 extends SceneTree
 ## 无头测试：godot --headless --path . -s tests/run_tests.gd
 
+## 规则中玩家的角色编号
+## @keyword-en p, run-tests
+## @keyword-cn 规则中玩家的角色编号, 自动测试
 const P := GameState.PLAYER
+## 规则中庄家的角色编号
+## @keyword-en d, run-tests
+## @keyword-cn 规则中庄家的角色编号, 自动测试
 const D := GameState.DEALER
 
 var _failures := 0
 var _checks := 0
 
 
+## 运行规则用例并报告结果
+## @keyword-en init, run-tests
+## @keyword-cn 运行规则用例并报告结果, 自动测试
 func _init() -> void:
 	test_load_shells()
 	test_blank_on_self_keeps_turn()
 	test_live_on_opponent_passes_turn()
-	test_saw_doubles_damage_once()
+	test_boost_doubles_damage_once()
 	test_handcuffs_skip_one_turn()
 	test_beer_ejects_and_updates_tally()
 	test_magnifier_and_probability()
@@ -27,6 +36,9 @@ func _init() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
+## 记录断言结果和失败消息
+## @keyword-en check, run-tests
+## @keyword-cn 记录断言结果和失败消息, 自动测试
 func check(cond: bool, msg: String) -> void:
 	_checks += 1
 	if not cond:
@@ -35,6 +47,9 @@ func check(cond: bool, msg: String) -> void:
 
 
 ## 构造一局，枪里装好指定的子弹
+## 创建固定弹序的规则状态
+## @keyword-en make-state, run-tests
+## @keyword-cn 创建固定弹序的规则状态, 自动测试
 func make_state(shells: Array, round_index := 1) -> GameState:
 	var s := GameState.new()
 	s.new_game(1)
@@ -46,6 +61,9 @@ func make_state(shells: Array, round_index := 1) -> GameState:
 	return s
 
 
+## 覆盖装弹范围、公开计数、道具数和先手
+## @keyword-en test-load-shells, run-tests
+## @keyword-cn 覆盖装弹范围、公开计数、道具数和先手, 自动测试
 func test_load_shells() -> void:
 	var s := GameState.new()
 	for seed_value in 300:
@@ -59,6 +77,9 @@ func test_load_shells() -> void:
 		check(s.current_turn == P, "player starts each load")
 
 
+## 验证玩家对自己空响时继续操作
+## @keyword-en test-blank-on-self-keeps-turn, run-tests
+## @keyword-cn 验证玩家对自己空响时继续操作, 自动测试
 func test_blank_on_self_keeps_turn() -> void:
 	var s := make_state([false, true])
 	var r := s.shoot(P, P)
@@ -67,6 +88,9 @@ func test_blank_on_self_keeps_turn() -> void:
 	check(s.hp[P] == 4, "no damage from blank")
 
 
+## 验证出拳后交出回合并结算扣心
+## @keyword-en test-live-on-opponent-passes-turn, run-tests
+## @keyword-cn 验证出拳后交出回合并结算扣心, 自动测试
 func test_live_on_opponent_passes_turn() -> void:
 	var s := make_state([true, false])
 	var r := s.shoot(P, D)
@@ -74,17 +98,29 @@ func test_live_on_opponent_passes_turn() -> void:
 	check(s.current_turn == D, "turn passes to dealer")
 
 
-func test_saw_doubles_damage_once() -> void:
+## 验证升级卡加倍一次且空响也会消耗
+## @keyword-en test-boost-doubles-damage-once, run-tests
+## @keyword-cn 验证升级卡加倍一次且空响也会消耗, 自动测试
+func test_boost_doubles_damage_once() -> void:
 	var s := make_state([true, true, false])
-	s.items[P] = [Items.SAW]
-	check(s.use_item(P, 0)["ok"], "saw usable")
+	s.items[P] = [Items.BOOST]
+	check(s.use_item(P, 0)["ok"], "upgrade card usable")
 	s.shoot(P, D)
-	check(s.hp[D] == 2, "sawed shot deals 2")
-	check(not s.saw_active, "saw resets after shot")
+	check(s.hp[D] == 2, "big glove deals 2")
+	check(not s.boost_active, "boost resets after shot")
 	s.shoot(D, P)
 	check(s.hp[P] == 3, "next shot deals 1")
+	s = make_state([false, true])
+	s.items[P] = [Items.BOOST]
+	check(s.use_item(P, 0)["ok"], "upgrade card usable before blank")
+	var blank := s.shoot(P, P)
+	check(blank["extra_turn"] and blank["damage"] == 0, "boosted blank does not hit")
+	check(not s.boost_active and s.shoot(P, D)["damage"] == 1, "blank consumes upgrade")
 
 
+## 验证手铐跳过一次回合
+## @keyword-en test-handcuffs-skip-one-turn, run-tests
+## @keyword-cn 验证手铐跳过一次回合, 自动测试
 func test_handcuffs_skip_one_turn() -> void:
 	var s := make_state([false, false, false, false])
 	s.items[P] = [Items.HANDCUFFS, Items.HANDCUFFS]
@@ -97,6 +133,9 @@ func test_handcuffs_skip_one_turn() -> void:
 	check(s.cuffs[D] == GameState.CUFF_NONE, "cuffs removed")
 
 
+## 验证退弹更新公开计数
+## @keyword-en test-beer-ejects-and-updates-tally, run-tests
+## @keyword-cn 验证退弹更新公开计数, 自动测试
 func test_beer_ejects_and_updates_tally() -> void:
 	var s := make_state([true, false, false])
 	s.items[P] = [Items.BEER]
@@ -106,6 +145,9 @@ func test_beer_ejects_and_updates_tally() -> void:
 	check(s.current_turn == P, "beer does not pass the turn")
 
 
+## 验证放大镜与已知弹型概率
+## @keyword-en test-magnifier-and-probability, run-tests
+## @keyword-cn 验证放大镜与已知弹型概率, 自动测试
 func test_magnifier_and_probability() -> void:
 	var s := make_state([false, true, true, false])
 	check(is_equal_approx(s.live_probability(D), 0.5), "2 of 4 live")
@@ -118,6 +160,9 @@ func test_magnifier_and_probability() -> void:
 	check(is_equal_approx(s.live_probability(D), 2.0 / 3.0), "after blank: 2 of 3 live")
 
 
+## 验证电话揭示未来的弹型
+## @keyword-en test-phone-reveals-future-shell, run-tests
+## @keyword-cn 验证电话揭示未来的弹型, 自动测试
 func test_phone_reveals_future_shell() -> void:
 	var s := make_state([false, true, false])
 	s.items[P] = [Items.PHONE]
@@ -129,6 +174,9 @@ func test_phone_reveals_future_shell() -> void:
 	check(single.use_item(P, 0)["offset"] == -1, "phone has nothing to say on last shell")
 
 
+## 验证反转器作用于当前弹型
+## @keyword-en test-inverter-flips-current, run-tests
+## @keyword-cn 验证反转器作用于当前弹型, 自动测试
 func test_inverter_flips_current() -> void:
 	var s := make_state([false, true])
 	s.items[P] = [Items.MAGNIFIER, Items.INVERTER]
@@ -145,6 +193,9 @@ func test_inverter_flips_current() -> void:
 
 
 ## 对手用了反转器（结果看不到），当前这一发的实弹概率要翻成 1 - p
+## 验证反转器更新公开信息下的概率
+## @keyword-en test-inverter-flips-probability, run-tests
+## @keyword-cn 验证反转器更新公开信息下的概率, 自动测试
 func test_inverter_flips_probability() -> void:
 	var s := make_state([true, false, false])
 	check(is_equal_approx(s.live_probability(D), 1.0 / 3.0), "1 of 3 live")
@@ -157,7 +208,10 @@ func test_inverter_flips_probability() -> void:
 	check(is_equal_approx(s.live_probability(D), 1.0 / 3.0), "inverted twice: back to 1 of 3")
 
 
-## 行刑人不会在不划算的时候打自己
+## 庄家不会在不划算的时候打自己
+## 验证庄家只在适合的概率下对自己开枪
+## @keyword-en test-ai-avoids-bad-self-shots, run-tests
+## @keyword-cn 验证庄家只在适合的概率下对自己开枪, 自动测试
 func test_ai_avoids_bad_self_shots() -> void:
 	var rng := RandomNumberGenerator.new()
 	var s := make_state([true, false])
@@ -171,7 +225,7 @@ func test_ai_avoids_bad_self_shots() -> void:
 	check(DealerAI.decide(s, D, rng)["target"] == D, "25% live with hp to spare -> self for the extra turn")
 	s.hp[D] = 1
 	check(DealerAI.decide(s, D, rng)["target"] == P, "25% live at 1 hp -> too risky, shoot the player")
-	# 原来的 bug：玩家把空包弹翻成实弹打行刑人，剩下最后一发实弹，旧逻辑以为剩的是空包弹而打自己
+	# 原来的 bug：玩家把空包弹翻成实弹打庄家，剩下最后一发实弹，旧逻辑以为剩的是空包弹而打自己
 	s = make_state([false, true], 2)
 	s.items[P] = [Items.INVERTER]
 	s.use_item(P, 0)
@@ -184,6 +238,9 @@ func test_ai_avoids_bad_self_shots() -> void:
 	check(DealerAI.decide(s, D, rng) == {"type": "item", "index": 0}, "blank likely -> invert first")
 
 
+## 验证生命归零结束本局
+## @keyword-en test-round-ends-at-zero-hp, run-tests
+## @keyword-cn 验证生命归零结束本局, 自动测试
 func test_round_ends_at_zero_hp() -> void:
 	var s := make_state([true, true, true], 0)
 	s.shoot(P, D)
@@ -193,9 +250,12 @@ func test_round_ends_at_zero_hp() -> void:
 	check(s.stats["rounds_won"] == 1, "round counted")
 
 
+## 验证阻止道具使用的提示
+## @keyword-en test-item-block-reasons, run-tests
+## @keyword-cn 验证阻止道具使用的提示, 自动测试
 func test_item_block_reasons() -> void:
 	var s := make_state([true, false])
-	s.items[P] = [Items.CIGARETTE, Items.SAW, Items.SAW]
+	s.items[P] = [Items.CIGARETTE, Items.BOOST, Items.BOOST]
 	check(s.item_block_reason(P, 0) != "", "no smoking at full hp")
 	s.use_item(P, 1)
 	check(s.item_block_reason(P, 1) != "", "cannot saw twice")
@@ -203,6 +263,9 @@ func test_item_block_reasons() -> void:
 
 
 ## 双方都用 AI 打完整局，确保不会卡死、不会出错
+## 让 AI 多轮对战以检查规则能够收束
+## @keyword-en test-ai-self-play, run-tests
+## @keyword-cn 让 AI 多轮对战以检查规则能够收束, 自动测试
 func test_ai_self_play() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42

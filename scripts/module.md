@@ -6,111 +6,459 @@ scripts · 游戏逻辑与 3D 场景
 
 ## 概述 (Overview)
 
-游戏本体：规则（`game_state.gd`）、行刑人 AI、道具定义、流程与界面（`main.gd`）、3D 赌桌场景与演出（`table_scene.gd`）、模型与材质入口（`props.gd`）、计分板和合成音效。模型和贴图来自 `art` 模块（`res://art/models/`、`res://art/textures/`），由 `props.gd` 加载并换上像素材质。
+日光桌游室里的三局拳套轮盘。规则、庄家决策、玩家界面、模型动画以及声音各自独立，模型和贴图来自 art 模块。
 
 ## 文件清单 (File List)
 
-- `game_state.gd` — 纯规则：子弹、生命、道具、回合、手铐，不依赖节点；公开计数和实弹概率会算上被反转器翻过的子弹。
-- `dealer_ai.gd` — 行刑人 AI，只用公开信息决策；按实弹概率和自己的生命决定打谁，不会在五五开或低血量时赌自己。
-- `items.gd` — 道具 id、名称、说明。
-- `main.gd` — 游戏流程（async/await）、像素 HUD（开枪选项、记录框）、菜单、后期特效调度；局与局之间行刑人变身，受击时的顿帧、色差、屏幕溅血和低血量泛红。
-- `table_scene.gd` — 3D 场景：房间（墙缝绿光、蜡烛灯）、吊灯（摆动、光锥、浮尘）、行刑人（三个形态、绕髋部前后仰的上身、受击喷血/后仰/触手抽搐/伤口、倒下与变身演出）、枪、子弹、道具的摆放、动画、枪口火光与硝烟、鼠标拾取、玩家中弹时镜头歪斜。
-- `props.gd` — 材质表 `MATERIALS`、触手摆动材质、按材质名给 glb 换材质的 `model()`、霰弹枪/霰弹/道具/行刑人模型入口。
-- `crt_panel.gd` — 左上角荧光屏计分板，最下面一行是回合倒计时。
-- `sfx.gd` — 程序合成音效（含行刑人三个形态的嘶叫、变身的地鸣/碎裂/湿黏声、玩家中弹的耳鸣和心跳）；背景音乐（`art/music/` 的 CC0 曲目）的播放、交叉淡入淡出和低通压闷。
-- `blood_overlay.gd` — 玩家中弹时糊在镜头上的像素血（`shaders/blood_overlay.gdshader`）：每次中弹现画遮罩，血斑多在画面四周，血痕往下淌，几秒后淡掉。
+- `game_state.gd` — 子弹、回合、生命和道具纯规则，包括升级卡加倍与空响消耗。
+- `dealer_ai.gd` — 根据公开子弹信息和自身所知道具结果选择行动。
+- `items.gd` — 道具标识、名称与说明。
+- `main.gd` — 三局流程、桌游界面、选目标、装弹、出拳或空响的演出调度。
+- `card_gate.gd` — 游戏封面、待机运镜、刷卡提示和键盘入场。
+- `table_tutorial.gd` — 开枪与博弈、实操道具练习、台配语音和字幕。
+- `table_scene.gd` — 桌游室、桌面枪槽、内嵌拳套枪、浣熊布置与动作、道具摆放、点击拾取和镜头效果。
+- `props.gd` — 模型、环境像素材质、平滑道具材质、贴图和星星资源。
+- `crt_panel.gd` — 米白计分板，显示生命、剩余子弹、升级卡和回合时间。
+- `sfx.gd` — 弹簧、空响、拳套、升级卡等合成音效与背景音乐播放。
+- `hit_overlay.gd` — 玩家中拳时的屏幕金星遮罩。
 
 ## 函数清单 (Function List)
 
+- `card_gate.CardGate()` — 用带有轻微运镜的游戏封面等待刷卡或键盘入场。 | keywords: card-gate, cover-animation, 刷卡入场, 封面动效
+- `card_gate._ready()` — 加载全屏封面，在底部用平滑字体显示费用与刷卡提示。 | keywords: build-card-gate, reader-caption, 创建入场页, 等待提示
+- `card_gate._process(delta)` — 推进缓慢的封面运镜、底部提示亮度和窗光微尘。 | keywords: animate-cover, camera-drift, 封面动画, 缓慢运镜
+- `card_gate._draw()` — 绘制窗光微尘和衬托底部字幕的渐暗背景。 | keywords: draw-cover-dust, window-light, 绘制封面微尘, 窗光
+- `card_gate._input(event)` — 仅在等待页将连续四次数字 8 转为一笔键盘读卡事件。 | keywords: keyboard-entry, card-shortcut, 键盘入场, 读卡快捷键
+- `crt_panel.CrtPanel()` — 绘制米白色桌游计分板、像素生命和回合倒计时 | keywords: table-scoreboard, crt-panel, 桌游计分板, 计分板
+- `crt_panel._init()` — 固定尺寸 156×84、不接鼠标；准备好暖铜细边的米白色底板 | keywords: panel-init, panel-frame, 计分板初始化, 底板
+- `crt_panel._process(delta)` — 大号拳套的提示和最后 10 秒的倒计时要闪烁，这两种时候每帧重画 | keywords: blink-redraw, panel-tick, 闪烁重画, 每帧更新
+- `crt_panel.set_turn(text, seconds_left, total)` — 更新倒计时行；seconds_left 小于 0 表示这一行只显示文字（比如行刑人的回合） | keywords: turn-countdown, timer-display, 回合倒计时, 计时显示
+- `crt_panel.show_state(state, round_name)` — 按规则状态刷新：局名、剩余子弹、双方生命、手铐、大号拳套 | keywords: show-state, refresh-panel, 刷新计分板, 显示状态
+- `crt_panel._draw()` — 绘制局名、弹数、升级卡提示、双方生命和倒计时。 | keywords: draw-panel, scoreboard, 画计分板, 绘制
+- `crt_panel._row(font, y, label, actor)` — 一行生命：名字 + 一排像素爱心，被铐着时后面写「[铐]」 | keywords: life-row, heart-row, 生命行, 爱心排
+- `crt_panel._heart(at, full)` — 画一颗像素爱心：full 时是带高光的红心，否则只画浅色轮廓 | keywords: draw-heart, pixel-icon, 画爱心, 像素图标
+- `crt_panel._turn_row(font, y)` — 倒计时行：左边是谁的回合，右边是剩余秒数，下面一条随时间缩短的进度条；最后 10 秒变红闪烁 | keywords: countdown-row, progress-bar, 倒计时行, 进度条
+- `dealer_ai.DealerAI()` — 仅根据公开信息和已知子弹选择道具或开枪目标 | keywords: dealer-ai, decision-policy, 庄家智能, 庄家决策
+- `dealer_ai.decide(state, me, _rng)` — 决定下一个动作。只用公开信息（公布的数量、亮出来的子弹、谁用过反转器）和自己看到的子弹 | keywords: dealer-decision, odds-based-shot, 庄家决策, 概率开枪
+- `dealer_ai._aggressive(state, me, opp, confident)` — 有攻击机会时优先上手铐、换大号拳套，再向对手开枪 | keywords: aggressive-action, dealer-ai, 攻击决策, 庄家决策
+- `dealer_ai._usable(state, me, id)` — 找到一件当前可以使用的道具，返回下标；没有则 -1 | keywords: usable-item, dealer-ai, 可用道具, 庄家决策
+- `dealer_ai._item(index)` — 构造使用指定下标道具的动作 | keywords: item-action, dealer-ai, 道具动作, 庄家决策
+- `dealer_ai._shoot(target)` — 构造向指定目标开枪的动作 | keywords: shoot-action, dealer-ai, 开枪动作, 庄家决策
+- `game_state.GameState()` — 维护子弹、生命、道具和回合的纯规则状态 | keywords: game-state, rule-state, 游戏状态, 游戏规则
+- `game_state.new_game(seed_value)` — 设置随机种子并清空整盘统计 | keywords: new-game, game-state, 新开游戏, 游戏规则
+- `game_state.start_round(index)` — 按局数重置生命、道具、枪膛和回合状态 | keywords: start-round, game-state, 开始一局, 游戏规则
+- `game_state.is_final_round()` — 判断当前是否已到最后一局 | keywords: final-round, game-state, 最后一局, 游戏规则
+- `game_state.other(actor)` — 返回指定角色的对手编号 | keywords: other-actor, game-state, 对手编号, 游戏规则
+- `game_state.remaining()` — 返回枪膛中尚未消耗的子弹数 | keywords: remaining-shells, game-state, 剩余子弹, 游戏规则
+- `game_state.needs_reload()` — 判断尚未结束的本局是否需要重新装弹 | keywords: needs-reload, game-state, 需要装弹, 游戏规则
+- `game_state.load_shells()` — 装弹并发放道具。每次装弹后都由玩家先手。 | keywords: load-shells, game-state, 装填子弹, 游戏规则
+- `game_state.known_current(actor)` — 当前这一发对 actor 来说：-1 未知，0 空包弹，1 实弹 | keywords: known-shell, game-state, 已知子弹, 游戏规则
+- `game_state.live_probability(actor)` — 站在 actor 的角度，当前这一发是实弹的概率。先按公开计数（装弹时的原样）和自己知道的子弹算， | keywords: live-probability, inverter-aware, 实弹概率, 反转器
+- `game_state.item_block_reason(actor, index)` — 返回不能使用该道具的原因；可以使用时返回空字符串 | keywords: item-block, game-state, 道具限制, 游戏规则
+- `game_state.use_item(actor, index)` — 执行道具效果、消耗道具并返回演出所需结果 | keywords: use-item, game-state, 使用道具, 游戏规则
+- `game_state.shoot(actor, target)` — 消耗当前子弹、结算伤害并处理回合交接 | keywords: resolve-shot, game-state, 开枪结算, 游戏规则
+- `game_state._pass_turn(from_actor)` — 把回合交给对手；如果对手被铐住则跳过他，返回被跳过的角色（没有则 -1） | keywords: pass-turn, game-state, 交出回合, 游戏规则
+- `game_state._heal(actor, amount)` — 恢复生命且不超过本局上限 | keywords: heal-actor, game-state, 恢复生命, 游戏规则
+- `game_state._damage(actor, amount)` — 扣除生命、记录统计并在归零时结束本局 | keywords: damage-actor, game-state, 结算伤害, 游戏规则
+- `game_state._reveal(live, index)` — 一发子弹被亮出来（开枪或退膛），更新公开计数。被反转过的子弹亮出来的是翻过之后的样子， | keywords: public-tally, reveal-shell, 公开计数, 亮弹
+- `hit_overlay.HitOverlay()` — 在玩家受击时绘制并渐隐屏幕边缘的像素金星 | keywords: hit-overlay, screen-effect, 受击覆盖层, 屏幕金星
+- `hit_overlay._init()` — 铺满画面、不接鼠标、最近邻放大，挂上金星着色器；平时隐藏 | keywords: overlay-init, star-overlay, 金星初始化, 覆盖层
+- `hit_overlay.pop(damage)` — 眼冒金星：damage 越大星星越多越大；0.5 秒里一颗颗冒出来，0.9 秒后开始淡出 | keywords: pop-stars, hit-stars, 眼冒金星, 中弹星星
+- `hit_overlay.clear()` — 立刻收起（新开一盘时） | keywords: clear-stars, wipe, 收起星星, 清屏
+- `hit_overlay._set_param(v, param)` — 设置着色器参数（补间回调用） | keywords: shader-param, tween-callback, 着色器参数, 补间回调
+- `hit_overlay._paint(damage)` — 画遮罩：R = 有星星，G = 冒出来的时刻，B = 白色星心 | keywords: paint-mask, star-layout, 画星星, 遮罩
+- `hit_overlay._edge_point()` — 画面四周随机一点：上下各 40 像素、左右各 70 像素的边带 | keywords: edge-point, border-band, 边缘取点, 四周
+- `hit_overlay._sparkle(img, center, r, appear)` — 一颗四角闪光星：上下左右四道越往外越细的光芒、四道短的斜光，中间白色星心 | keywords: sparkle-star, twinkle, 四角星, 闪光
+- `hit_overlay._dot(img, p, appear, core)` — 在遮罩上点一个星星像素（出界不画） | keywords: star-pixel, plot-pixel, 星星像素, 点像素
+- `items.Items()` — 定义全部道具标识、中文名称和效果说明 | keywords: item-catalog, items, 道具目录, 道具定义
+- `items.display_name(id)` — 按道具标识返回中文名称 | keywords: item-name, items, 道具名称, 道具定义
+- `items.description(id)` — 按道具标识返回效果说明 | keywords: item-description, items, 道具说明, 道具定义
+- `main._ready()` — 启动读卡控件，初始化场景与音效并显示刷卡入场页 | keywords: main-ready, main, 主场景初始化, 游戏流程
+- `main._process(delta)` — 回合倒计时：只在等玩家操作（点道具、点枪、选开枪对象）时走，道具演出期间暂停 | keywords: countdown-tick, turn-timeout, 倒计时更新, 超时
+- `main._on_turn_timeout()` — 时间到：枪替玩家随机选一个对象开火 | keywords: timeout-shot, random-target, 超时开枪, 随机目标
+- `main._build_ui()` — 创建高清三维视口及使用原逻辑尺寸的界面控件。 | keywords: build-ui, main, 构建界面, 游戏流程
+- `main._resize_world_view(view)` — 将三维视口的尺寸同步为逻辑界面的两倍，保留容器坐标转换。 | keywords: resize-world-view, viewport-sizing, 同步三维视口, 视口尺寸
+- `main._make_theme()` — 创建像素字体、奶油文字和灰绿按钮的界面主题 | keywords: make-theme, main, 创建主题, 游戏流程
+- `main._box(bg, border)` — 圆角小方框：按钮和面板共用 | keywords: rounded-box, ui-stylebox, 圆角方框, 界面底板
+- `main._label(pos, font_size, color, width, parent)` — 按位置、字号和颜色创建可选自动换行的标签 | keywords: create-label, main, 创建标签, 游戏流程
+- `main._aim_button(parent, text, font_size, min_size, callback)` — 开枪选项按钮：放进容器里由容器排版，min_size 统一宽度 | keywords: aim-button, option-layout, 开枪按钮, 选项排版
+- `main._show_menu(title, body, buttons, title_size, body_align)` — 重建并显示包含标题、正文和按钮的菜单 | keywords: show-menu, main, 显示菜单, 游戏流程
+- `main._show_title()` — 显示标题菜单和开始、教学、规则、读卡、退出按钮 | keywords: show-title, main, 显示标题, 游戏流程
+- `main._retry_waiting_reader()` — 等待刷卡时在后台重新连接故障控件或重新查找设备。 | keywords: retry-waiting-reader, admission-recovery, 等待页重试, 入场恢复
+- `main._show_card_test()` — 展示通用读卡插件的连接和刷卡状态。 | keywords: card-test-menu, reader-integration, 读卡测试, 读卡接入
+- `main._refresh_card_test()` — 更新读卡测试正文，区分启动件连接和物理读卡器状态。 | keywords: refresh-card-test, reader-connection, 刷新读卡测试, 读卡连接
+- `main._on_card_read(uid, _event)` — 首次有效刷卡后进入标题菜单，测试页只显示卡号末四位 | keywords: card-received, masked-card, 收到卡号, 卡号遮罩
+- `main._show_tutorial_menu()` — 提供开枪与博弈、道具练习的独立入口。 | keywords: tutorial-menu, chapter-selection, 教学菜单, 章节选择
+- `main._start_tutorial(chapter)` — 进入练习桌，收尾时释放场景状态并提供下一篇或正式对局。 | keywords: start-tutorial, lesson-lifecycle, 开始教学, 课堂收尾
+- `main._show_rules()` — 显示回合规则、道具说明和返回按钮 | keywords: show-rules, main, 显示规则, 游戏流程
+- `main._start_game()` — 开始一局：换成对局音乐，开始流程 | keywords: start-game, game-music, 开始游戏, 对局音乐
+- `main._game_over(win)` — 一局结束：结算界面，音乐恢复并换回标题曲 | keywords: game-over, result-screen, 游戏结束, 结算界面
+- `main._run_game()` — 依次执行三局游戏、装弹、双方回合和胜负结算 | keywords: run-game, main, 运行整盘, 游戏流程
+- `main._transform_dealer(form)` — 播放浣熊恢复坐姿和下一局的桌边动作。 | keywords: dealer-transition, round-intro, 庄家过场, 局间提示
+- `main._do_load()` — 装弹演出：公布实弹/空包弹数、子弹立桌上再装进枪，然后两边各自摆上新发的道具 | keywords: reload-sequence, deal-items, 装弹演出, 发放道具
+- `main._player_turn()` — 玩家回合：每回合 TURN_SECONDS 秒（只在等玩家操作时走），用道具不换回合，开一枪结束回合 | keywords: player-turn, turn-timer, 玩家回合, 回合计时
+- `main._dealer_turn()` — 让行刑人使用道具并开枪，完成回合演出 | keywords: dealer-turn, main, 庄家回合, 游戏流程
+- `main._set_player_input(on)` — 切换玩家操作状态并在禁用时收起瞄准选项 | keywords: player-input, main, 玩家输入, 游戏流程
+- `main._on_item_clicked(index)` — 在可操作且未瞄准时提交使用道具的动作 | keywords: item-clicked, main, 点击道具, 游戏流程
+- `main._on_gun_clicked()` — 从桌面枪槽拿起拳套枪，再显示开枪目标选项。 | keywords: gun-clicked, main, 点击枪械, 游戏流程
+- `main._on_aim(target)` — 提交向指定目标开枪的玩家动作 | keywords: choose-target, main, 选择目标, 游戏流程
+- `main._on_aim_cancel()` — 取消瞄准，把枪降回桌面槽内后恢复交互。 | keywords: cancel-aim, main, 取消瞄准, 游戏流程
+- `main._present_item(res, index)` — 按道具结果播放模型动画、音效、提示和特殊效果 | keywords: present-item, main, 道具演出, 游戏流程
+- `main._present_shot(res)` — 开枪演出：举枪、瞄准（音乐压闷）、开枪或空响（音乐放开）、拉枪栓、放下枪 | keywords: shot-sequence, suspense, 开枪流程, 紧张感
+- `main._dealer_hit_fx(damage)` — 浣熊中拳时顿帧、闪光并播放卡通撞击声。 | keywords: dealer-hit-fx, impact-feedback, 庄家中弹, 受击演出
+- `main._player_hit_fx(damage)` — 玩家中拳：顿帧、白光，镜头被打得一仰一歪，眼冒金星，耳边小鸟啾啾转圈；画面暗一下（音乐一直压着）， | keywords: player-hit, seeing-stars, 玩家中弹, 眼冒金星
+- `main._announce_death()` — 播放本局落败角色的晕倒或画面变暗演出 | keywords: announce-defeat, main, 本局落败, 游戏流程
+- `main._hit_stop(seconds)` — 顿帧：中弹那一下整个世界放慢到 5%，按真实时间过 seconds 秒后恢复（恢复成原来的倍率，测试里的加速不受影响） | keywords: hit-stop, impact-freeze, 顿帧, 打击停顿
+- `main._aberration_kick(strength)` — 色差轻轻一抖再回到平时的 0 | keywords: aberration-kick, impact-distortion, 色差抖动, 冲击感
+- `main._flash(color, duration)` — 让指定颜色的屏幕闪光逐渐淡出 | keywords: screen-flash, main, 屏幕闪光, 游戏流程
+- `main._set_fade(v)` — 设置画面变暗值并同步后期着色器 | keywords: set-fade, main, 设置暗度, 游戏流程
+- `main._tween_fade(to, duration)` — 补间画面暗度并返回可等待的完成信号 | keywords: tween-fade, main, 暗度补间, 游戏流程
+- `main._banner(title, sub, hold)` — 淡入显示局名和说明，停留后淡出 | keywords: round-banner, main, 局名横幅, 游戏流程
+- `main._wait(seconds)` — 等待指定的游戏时间 | keywords: wait-seconds, main, 等待秒数, 游戏流程
+- `main._refresh()` — 刷新计分板、教学章节、低生命提示和手铐 | keywords: refresh-view, main, 刷新画面, 游戏流程
+- `main._say(text)` — 设置屏幕下方居中的字幕 | keywords: set-subtitle, main, 设置字幕, 游戏流程
+- `main._log(text)` — 记录框不滚动：从最旧的一条开始删，直到全部内容放得下，最新的一条总是完整可见 | keywords: log-panel, latest-message, 记录框, 最新消息
+- `main._name(actor)` — 返回指定角色在界面上的称呼 | keywords: actor-name, main, 角色称呼, 游戏流程
+- `main._shell(live)` — 返回指定子弹类型对应的彩色富文本名称 | keywords: shell-label, main, 子弹名称, 游戏流程
+- `props.Props()` — 加载模型并提供像素材质、道具和卡通贴图 | keywords: game-props, props, 游戏模型, 模型材质
 - `props.part(parent, mesh, material, pos, rot, scl, node_name)` — 生成一个网格节点挂到 parent 下 | keywords: mesh-part, add-mesh, 网格节点, 拼装部件
 - `props.mat(color, roughness, metallic, texture)` — 新建一个最近邻采样的标准材质 | keywords: new-material, pixel-material, 新建材质, 像素材质
 - `props.glow(color, energy)` — 不受光照影响的发光材质 | keywords: glow-material, emissive, 发光材质, 自发光
-- `props.material(key)` — 按 key 取材质表里的材质，按名字缓存共享 | keywords: material-table, material-cache, 材质表, 材质缓存
-- `props.tentacle_material()` — 触手材质（shaders/tentacle.gdshader，顶点摆动 + 吸盘贴图），所有触手共享 | keywords: tentacle-material, sway-shader, 触手材质, 摆动着色器
+- `props.material(key, smooth_textures)` — 按名称与采样方式缓存材质；道具贴图使用线性及各向异性采样。 | keywords: material-table, material-cache, 材质表, 材质缓存
 - `props.hull_material(live, glowing)` — 弹壳塑料壳材质：同一张灰色贴图染成实弹红或空包弹蓝；glowing 时自发光（放大镜亮弹） | keywords: shell-hull-material, live-blank-color, 弹壳材质, 实弹颜色
+- `props.star_texture()` — 星星贴图（白色，用粒子颜色染色，16×16）：挨打迸出的彩色星星、换装彩纸、晕倒时头顶转圈的星星都用它 | keywords: star-sprite, sparkle-texture, 星星贴图, 彩色星星
+- `props.bandaid_texture()` — 创可贴贴图（24×8）：两头圆的粉色胶布、白色纱布垫、深粉色透气孔 | keywords: bandaid-texture, plaster, 创可贴, 胶布贴图
 - `props.pixel_texture(tex_name)` — 加载 art/textures/ 下的像素贴图 | keywords: load-texture, pixel-texture, 加载贴图, 像素贴图
-- `props._slot_texture()` — 道具格：半透明深色底、浅色描边、四角加亮（程序生成，32×32） | keywords: item-slot, slot-texture, 道具格, 格子贴图
-- `props.model(path, overrides)` — 实例化 art/models/<path>.glb，并把每个面的占位材质按名字换成材质表里的材质 | keywords: load-model, material-override, 加载模型, 替换材质
-- `props._apply_materials(node, overrides)` — 递归替换节点树里所有网格的面材质（model() 的实现） | keywords: apply-materials, surface-override, 递归换材质, 面材质
-- `props.shotgun()` — 霰弹枪：子节点 Body / BarrelFront / Sight / Pump，外加枪口标记 Muzzle | keywords: shotgun, gun-model, 霰弹枪, 枪模型
+- `props._slot_texture()` — 道具格：窄的暖灰边线与半透明底纹。 | keywords: item-slot, slot-texture, 道具格, 格子贴图
+- `props.model(path, overrides, smooth_textures)` — 实例化模型，并按名称与指定的贴图采样方式替换材质。 | keywords: load-model, material-override, 加载模型, 替换材质
+- `props._apply_materials(node, overrides, smooth_textures)` — 递归替换各网格表面材质，传递贴图采样方式。 | keywords: apply-materials, surface-override, 递归换材质, 面材质
+- `props.punch_gun()` — 加载带独立拳套、弹簧和护木的虚构轮盘枪。 | keywords: punch-gun, gun-model, 拳套枪, 枪模型
 - `props.shell(live, glowing)` — 一发霰弹：实弹红、空包弹蓝；glowing 时自发光 | keywords: shotgun-shell, shell-model, 霰弹, 子弹模型
-- `props.item(id)` — 道具模型，id 见 Items | keywords: item-model, table-item, 道具模型, 桌面道具
-- `props.dealer(skin, pupil, tentacle)` — 行刑人：椅子、身体、头（Head，带瞳孔 Pupil*、触手须）、两只手（HandL/HandR）和两条袖子（ArmL/ArmR，由场景每帧摆放） | keywords: dealer, dealer-model, 行刑人, 庄家模型
-- `props.blood_splat_texture()` — 溅血贴图（白色，用材质颜色染色）：一团不规则的血斑、往外甩的尖刺和四周的小血点（程序生成，48×48） | keywords: blood-splat, splatter-texture, 溅血贴图, 血斑
-- `table_scene._process(delta)` — 每帧：吊灯闪烁与摆动、光锥跟着闪、行刑人头部和手臂、镜头晃动 | keywords: frame-update, lamp-swing, 每帧更新, 吊灯摆动
-- `table_scene._build_environment()` — 黑色背景、偏青的环境光、距离雾，自发光物体带柔光 | keywords: world-environment, glow-bloom, 环境设置, 柔光
-- `table_scene._build_room()` — 房间模型（地砖、墙、管道、门、音箱、海报、木箱、墙缝触手、排水口触手、蜡烛、血字），门上红灯、冷色补光、墙缝绿光和蜡烛灯 | keywords: room-model, fill-light, 房间模型, 补光
-- `table_scene._build_table()` — 赌桌模型和两边各 8 个道具格 | keywords: table-model, item-slots, 赌桌模型, 道具格
+- `props.item(id)` — 加载指定道具，使用适合斜视桌面的平滑贴图材质。 | keywords: item-model, table-item, 道具模型, 桌面道具
+- `props.dealer(fur, pupil)` — 浣熊庄家：椅子、身体、头、眼睛高光、持枪手臂、铜胸针和独立怀表。 | keywords: dealer, dealer-model, 行刑人, 庄家模型
+- `sfx.Sfx()` — 合成游戏音效并管理背景音乐和低通滤波 | keywords: game-audio, sfx, 游戏音频, 游戏音效
+- `sfx._ready()` — 合成全部音效并创建音乐总线和音效播放器池 | keywords: audio-ready, sfx, 音频初始化, 游戏音效
+- `sfx.play(sound, volume_db)` — 选择空闲播放器播放指定音效并设置音量 | keywords: play-sound, sfx, 播放音效, 游戏音效
+- `sfx._exit_tree()` — 退出时停掉音乐、放掉曲子，否则正在播放的 OGG 会在退出时报资源未释放 | keywords: stop-music, exit-cleanup, 停止音乐, 退出清理
+- `sfx._build_music_bus()` — Music 总线（带低通滤波器）和音乐播放器 | keywords: music-bus, lowpass-filter, 音乐总线, 低通滤波器
+- `sfx.play_music(track, fade)` — 换背景音乐：旧的淡出、新的从头淡入，循环播放；已经在放同一首就不动 | keywords: play-music, crossfade, 播放音乐, 交叉淡入淡出
+- `sfx.stop_music()` — 停止背景曲和待执行的切歌，给教学语音留出空间。 | keywords: stop-background-music, narration-space, 停止背景音乐, 教学语音
+- `sfx.muffle_music(on, duration)` — 把音乐压低成闷声（低通 + 降音量），用在扣扳机前那一下的紧张感；on 为 false 时恢复 | keywords: muffle-music, lowpass-duck, 音乐压低, 低通滤波
+- `sfx._set_cutoff(t, from_hz, to_hz)` — 低通截止频率按对数插值，听起来扫得均匀 | keywords: cutoff-sweep, log-interpolation, 截止频率, 对数插值
+- `sfx._to_stream(samples)` — 归一化浮点采样并编码成单声道十六位音频 | keywords: samples-to-stream, sfx, 采样转音频, 游戏音效
+- `sfx._buffer(seconds)` — 按采样率创建指定时长的浮点采样缓冲区 | keywords: sample-buffer, sfx, 采样缓冲, 游戏音效
+- `sfx._noise()` — 生成一个正负一之间的随机噪声采样 | keywords: noise-sample, sfx, 噪声采样, 游戏音效
+- `sfx._clack(t, freq)` — 金属撞击声：一小段噪声加一个快速衰减的音调 | keywords: metal-clack, sfx, 金属撞击, 游戏音效
+- `sfx._punch()` — 合成拳套弹簧弹出时滑动的音高和短促机械声。 | keywords: spring-sound, punch-sound, 弹簧音效, 出拳音效
+- `sfx._click()` — 合成空包弹击发时的机械咔嗒声 | keywords: blank-click, sfx, 空弹咔嗒, 游戏音效
+- `sfx._rack()` — 合成泵动护木往返拉动的机械声 | keywords: rack-sound, sfx, 拉栓音效, 游戏音效
+- `sfx._insert()` — 合成一发子弹装入枪中的短促声 | keywords: insert-sound, sfx, 装弹音效, 游戏音效
+- `sfx._item()` — 合成拿起道具时的提示音 | keywords: item-sound, sfx, 道具音效, 游戏音效
+- `sfx._heal()` — 合成恢复生命时的上行提示音 | keywords: heal-sound, sfx, 回血音效, 游戏音效
+- `sfx._deny()` — 合成道具无法使用时的提示音 | keywords: deny-sound, sfx, 拒绝音效, 游戏音效
+- `sfx._boost()` — 合成装上大号拳套时的两声扣合。 | keywords: glove-swap-sound, double-click, 换拳套音效, 双重扣合
+- `sfx._cuff()` — 合成手铐合拢的金属声 | keywords: cuff-sound, sfx, 手铐音效, 游戏音效
+- `sfx._win()` — 合成胜利时的上行旋律 | keywords: win-sound, sfx, 胜利音效, 游戏音效
+- `sfx._lose()` — 输了：四个往下走的音，最后一个拖长带颤音（伤心长号） | keywords: sad-trombone, lose-sound, 伤心长号, 失败音效
+- `sfx._thud()` — 合成道具落桌时的低沉碰撞声 | keywords: thud-sound, sfx, 落桌音效, 游戏音效
+- `sfx._tick()` — 倒计时最后 10 秒的滴答：很短的高频咔嗒 + 一点木头共鸣 | keywords: tick-sound, clock-sound, 倒计时滴答, 钟表声
+- `sfx._bonk()` — 卡通的「咚」：从高往低急滑的音调加一下很短的木头敲击 | keywords: cartoon-bonk, hit-sound, 卡通撞击, 中弹声
+- `sfx._squeak(seconds, pitch)` — 泰迪熊的「哎哟」：像捏了一下发声玩具，音调先往上挑再往下落 | keywords: squeak-ouch, toy-squeak, 哎哟声, 玩具吱声
+- `sfx._tada()` — 换装完成的「当当当——当！」：C 大调分解和弦往上走 | keywords: tada-fanfare, costume-done, 当当当, 换装完成
+- `sfx._whoosh()` — 换装开始的魔法「咻——」：噪声的音调从低扫到高再落下，叠一点闪烁的高音 | keywords: magic-whoosh, costume-start, 魔法咻声, 换装开始
+- `sfx._sparkle()` — 新装扮弹出来时的「叮叮叮」：几下错开的高音铃声 | keywords: sparkle-chime, twinkle-sound, 叮叮铃声, 闪亮
+- `sfx._tweet()` — 晕乎乎的「啾啾」：小鸟叫似的高音往上滑，重复三次 | keywords: dizzy-tweet, bird-chirp, 小鸟啾啾, 晕眩声
+- `table_scene.TableScene()` — 构建儿童房赌桌并执行模型交互、持枪和卡通演出 | keywords: table-scene, scene-animation, 赌桌场景, 场景演出
+- `table_scene._ready()` — 依次创建相机、儿童房、赌桌、灯光、行刑人和特效 | keywords: scene-ready, table-scene, 场景初始化, 场景演出
+- `table_scene._process(delta)` — 每帧同步吊灯、椅子、浣熊头部和手臂、头顶金星与镜头。 | keywords: frame-update, lamp-swing, 每帧更新, 吊灯摆动
+- `table_scene._build_environment()` — 天蓝色背景、明亮的暖色环境光、不加雾，自发光物体带一点柔光 | keywords: world-environment, glow-bloom, 环境设置, 柔光
+- `table_scene._build_room()` — 日光桌游室：窗光、暖色补光、房间和陈设模型。 | keywords: room-model, fill-light, 房间模型, 补光
+- `table_scene._build_table()` — 加载桌面枪槽的定位点、槽边和两侧道具格。 | keywords: table-model, item-slots, 赌桌模型, 道具格
 - `table_scene._build_lamp()` — 吊灯挂在天花板的挂点上，灯、光锥和主光源一起摆动 | keywords: pendant-lamp, light-cone, 吊灯, 光锥
-- `table_scene._build_dust()` — 吊灯光里慢慢飘的灰尘 | keywords: dust-particles, floating-dust, 灰尘粒子, 浮尘
-- `table_scene._build_muzzle_flash()` — 枪口火光：一张朝镜头的星形火光 + 两张沿枪管十字交叉的长条火焰；硝烟是世界空间的粒子 | keywords: muzzle-flash, gun-smoke, 枪口火光, 硝烟
+- `table_scene._build_dust()` — 吊灯光里慢慢飘的金色小亮点 | keywords: dust-particles, floating-dust, 灰尘粒子, 浮尘
+- `table_scene._build_dealer()` — 加载浣熊庄家，缓存手臂、胸针、怀表和扶手椅。 | keywords: build-dealer, table-scene, 创建庄家, 场景演出
+- `table_scene._lean_transform()` — 躯干前后仰的变换：绕髋部支点 HIP_PIVOT 转 _lean | keywords: lean-transform, torso-pivot, 躯干变换, 后仰变换
+- `table_scene._place_dealer_parts(lean)` — 同步马甲躯干与胸针的位置，带上胸针回正动画的角度。 | keywords: place-torso-parts, brooch-pose, 摆放躯干部件, 胸针姿势
+- `table_scene._star_material()` — 星星粒子共用的材质：朝镜头的星星贴图，颜色来自粒子颜色 | keywords: star-material, particle-material, 星星材质, 粒子材质
+- `table_scene._build_hit_fx()` — 行刑人挨打时迸出来的一把五颜六色、打着转的星星，和一团白色的卡通烟（换装时也用） | keywords: star-burst, cartoon-puff, 星星粒子, 卡通烟
+- `table_scene._build_dizzy()` — 晕倒时头顶上转圈的五颗小黄星 | keywords: dizzy-stars, orbit-ring, 晕眩星星, 头顶转圈
+- `table_scene._build_gun()` — 加载拳套枪，以桌面槽口作为固定的点击与悬停区域。 | keywords: build-gun, table-scene, 创建枪械, 场景演出
+- `table_scene.slot_position(side, slot)` — 把双方编号与道具格编号转换成桌面位置 | keywords: slot-position, table-scene, 道具格位置, 场景演出
 - `table_scene._solve_arm(i, wrist)` — 两段手臂 IK：肩固定，手腕到 wrist，肘按 ELBOW_POLES 往下往外弯；够不着时整条手臂沿直线拉长 | keywords: arm-ik, elbow-solve, 手臂IK, 肘部求解
 - `table_scene._place_segment(segment, from, to)` — 把沿本地 Y 轴长 1 米、原点居中的手臂段拉伸摆到两点之间 | keywords: arm-segment, place-between, 手臂段, 两点摆放
 - `table_scene._grip_transform(i, where)` — 握拳手在枪上某个握持点的变换：杆的轴向 = 本地 X，手腕（本地 -Y）尽量朝向肩膀 | keywords: gun-grip-pose, grip-anchor, 握枪手势, 握持点
 - `table_scene._show_fists(on)` — 握枪时显示握拳手、隐藏张开的手（反之亦然） | keywords: toggle-fist, hand-swap, 切换手型, 握拳手
 - `table_scene._grab_gun()` — 行刑人伸手去拿桌上的枪：张开的手先伸到握把和护木上方，再换成握拳 | keywords: grab-gun, reach, 拿起枪, 伸手
 - `table_scene._release_gun()` — 枪放回桌上后松手，两只手收回桌边（被铐着就收到一起） | keywords: release-gun, let-go, 放下枪, 松手
+- `table_scene._physics_process(_delta)` — 从玩家指针投射到槽口，保持悬停高亮与实际点击区域一致。 | keywords: dock-hover, pointer-ray, 枪槽高亮, 指针射线
+- `table_scene._on_gun_input(_camera, event, _pos, _normal, _shape)` — 枪已就位且允许操作时，处理槽口的左键拿枪。 | keywords: gun-input, table-scene, 枪械输入, 场景演出
+- `table_scene._on_item_input(_camera, event, _pos, _normal, _shape, model)` — 在允许交互时把玩家道具点击转为道具下标信号 | keywords: item-input, table-scene, 道具输入, 场景演出
+- `table_scene._is_click(event)` — 判断输入事件是否为鼠标左键按下 | keywords: left-click, table-scene, 鼠标左键, 场景演出
+- `table_scene._set_hover(target)` — 悬停时点亮枪槽边缘或放大道具，并更新说明。 | keywords: set-hover, table-scene, 设置悬停, 场景演出
+- `table_scene._clear_hover(target)` — 目标移出鼠标后清除其悬停状态 | keywords: clear-hover, table-scene, 清除悬停, 场景演出
+- `table_scene.reset_round()` — 清空旧局道具、手铐、展示弹和退壳特效，让拳套枪回到槽内。 | keywords: reset-round, table-scene, 重置本局, 场景演出
+- `table_scene.add_items(side, ids)` — 将新发道具依次弹跳摆放到指定一侧的空格 | keywords: add-items, table-scene, 摆放道具, 场景演出
+- `table_scene._free_slot(side)` — 按填格顺序查找指定一侧可用的道具格 | keywords: free-slot, table-scene, 空道具格, 场景演出
 - `table_scene._make_pickable(model)` — 道具的点击范围：贴着模型网格的包围盒（四周留 1 厘米） | keywords: pick-shape, item-picking, 点击范围, 道具拾取
-- `table_scene.pose_transform(pose)` — 枪在各个姿势下的变换（rest 平放桌上；player_* 玩家持枪/瞄准；dealer_* 行刑人持枪/瞄准） | keywords: gun-pose, aim-pose, 持枪姿势, 瞄准姿势
+- `table_scene.animate_use(side, index, id)` — 道具被使用：拿起来送到目标位置然后消失。行刑人会伸手去拿。 | keywords: animate-item, table-scene, 道具动画, 场景演出
+- `table_scene._use_target(side, id)` — 按使用者和道具类型计算使用动画目标位置 | keywords: item-target, table-scene, 道具目标, 场景演出
+- `table_scene.set_cuffed(side, on)` — 显示或移除手铐并调整行刑人双手位置 | keywords: set-cuffed, table-scene, 显示手铐, 场景演出
+- `table_scene.show_shells(shells)` — 将公开的实弹和空包弹立在桌上展示 | keywords: show-shells, table-scene, 展示子弹, 场景演出
+- `table_scene.load_shells()` — 把桌上展示的子弹逐发移动到枪中 | keywords: animate-loading, table-scene, 装弹动画, 场景演出
+- `table_scene.clear_shells()` — 移除桌上全部展示用子弹模型 | keywords: clear-shells, table-scene, 清空展示弹, 场景演出
+- `table_scene.peek_shell(live)` — 放大镜：在槽口上方亮出当前子弹，使结果高于桌面。 | keywords: peek-shell, table-scene, 查看子弹, 场景演出
+- `table_scene.rack(eject)` — 拉动泵动护木；eject 为 -1 时不退壳，0/1 表示退出空包弹/实弹 | keywords: rack-gun, table-scene, 拉动枪栓, 场景演出
+- `table_scene._eject_shell(live)` — 生成指定颜色的弹壳并执行抛出动画 | keywords: eject-shell, table-scene, 抛出弹壳, 场景演出
+- `table_scene._shell_arc(t, s, start, end, spin)` — 按动画进度更新弹壳抛物线和翻转姿态 | keywords: shell-arc, table-scene, 弹壳弧线, 场景演出
+- `table_scene.pose_transform(pose)` — 枪的收纳、离槽、持枪与瞄准姿势，收纳位置读取桌面模型定位点。 | keywords: gun-pose, aim-pose, 持枪姿势, 瞄准姿势
+- `table_scene._aim(from, target)` — 构造枪口朝向目标并应用统一缩放的变换 | keywords: aim-transform, table-scene, 瞄准变换, 场景演出
 - `table_scene._tucked(butt, target)` — 托底板放在 butt、枪口朝 target 的枪变换 | keywords: butt-placement, shouldered-aim, 枪托定位, 持枪瞄准
-- `table_scene.gun_to(pose, duration)` — 枪换到某个姿势。行刑人的姿势：先伸手握住枪再一起动，换姿势时两只手在握持点之间平滑换手； | keywords: move-gun, hold-animation, 移动枪, 握枪动画
-- `table_scene.fire(sawed)` — 开枪演出：火光、枪口灯、硝烟、吊灯被震得摆起来、镜头震动和后坐 | keywords: fire-effects, recoil, 开枪演出, 后坐
-- `table_scene._lean_transform()` — 躯干前后仰的变换：绕髋部支点 HIP_PIVOT 转 _lean | keywords: lean-transform, torso-pivot, 躯干变换, 后仰变换
-- `table_scene._place_dealer_parts(lean)` — 跟着躯干前后仰的部件，胸口之眼一直盯着镜头；正在长出来（或缩回去）的形态部件按 _grow 缩放 | keywords: place-torso-parts, part-growth, 摆放躯干部件, 部件生长
-- `table_scene._build_blood()` — 行刑人中弹喷出来的血滴和一团血雾（颜色按形态在喷之前设置） | keywords: blood-particles, blood-droplets, 血雾粒子, 血滴粒子
-- `table_scene.set_dealer_form(form)` — 切换到某个形态：只显示这个形态的部件（立刻切换，不演出；演出见 transform_to） | keywords: set-form, show-parts, 切换形态, 显示部件
-- `table_scene.reset_game()` — 新开一盘：回到第一形态，扶正身体、点亮灯，清掉桌上的碎片 | keywords: reset-game, reset-dealer, 新开一盘, 重置行刑人
-- `table_scene.dealer_hit(damage)` — 行刑人中弹：头往后一甩、整个上身后仰再弹回来、皮肤和触手泛红、触手剧烈抽搐、瞳孔一亮、 | keywords: dealer-hit, hit-reaction, 行刑人受击, 受击反应
-- `table_scene._spray_blood(at, heavy)` — 头上喷出血滴和血雾：颜色按形态，第三形态的体液发光（不受光照、亮度超过 1 会带柔光） | keywords: spray-blood, ichor-color, 喷血, 体液颜色
-- `table_scene._splat_behind(heavy)` — 椅背上、行刑人身后溅一片血（留到这条命结束） | keywords: splat-behind, blood-decal, 椅背溅血, 血迹
-- `table_scene._add_wound()` — 头上留一个伤口：第一形态打在面具上（瓷面上一个黑洞），之后打在皮肉上（暗色的血窟窿） | keywords: head-wound, damage-mark, 伤口, 受伤痕迹
-- `table_scene._face_z(x, y)` — 头部基本形正面 (x, y) 处的 z（头部局部坐标）：和 art/blender/build_dealer.py 的 head_base 是同一个公式 | keywords: face-depth, head-base-shape, 脸面深度, 头部基本形
+- `table_scene._scaled(t)` — 为给定枪械变换应用统一模型缩放 | keywords: scaled-transform, table-scene, 缩放变换, 场景演出
+- `table_scene.gun_to(pose, duration)` — 顺序执行取放和持枪动画；枪在槽边只做竖直升降，庄家的双爪随枪移动。 | keywords: move-gun, hold-animation, 移动枪, 握枪动画
+- `table_scene._lerp_gun(w, from, to)` — 在两种枪械变换之间插值更新枪的位置与姿态 | keywords: lerp-gun, table-scene, 枪械插值, 场景演出
+- `table_scene.fire(target, boosted)` — 确定出拳后翻开仓盖，弹簧带着拳套伸向目标，随后收回并关盖。 | keywords: punch-shot, spring-extension, 出拳演出, 弹簧伸缩
+- `table_scene._set_punch_position(at)` — 按拳套在枪身局部的位置同步弹簧的旋转和长度。 | keywords: position-glove, stretch-spring, 拳套位置, 拉伸弹簧
+- `table_scene._reset_punch()` — 取消进行中的出拳，隐藏拳套并把仓盖恢复到统一闭合状态。 | keywords: reset-punch, closed-hatch, 重置拳套, 关闭仓盖
+- `table_scene.flash_gun(color)` — 道具作用在枪上时的一下彩色闪光 | keywords: flash-gun, table-scene, 枪械闪光, 场景演出
+- `table_scene.set_dealer_active(on)` — 轮到行刑人时眼睛里的高光闪成金色，平时是白色；晕倒时高光熄灭 | keywords: turn-indicator, eye-sparkle, 回合提示, 眼睛高光
+- `table_scene.set_dealer_form(form)` — 同步当前局数、卷袖与桌上怀表的显示。 | keywords: set-form, round-props, 设置阶段, 局间配饰
+- `table_scene.reset_game()` — 开新盘时恢复浣熊姿态、椅子、配饰和灯光。 | keywords: reset-game, reset-dealer, 新开一盘, 重置庄家
+- `table_scene.dealer_hit(damage)` — 浣熊中拳时后仰并迸出星星；重拳把椅子向后推出，再滑回桌边。 | keywords: dealer-hit, hit-reaction, 庄家受击, 受击反应
+- `table_scene._burst_stars(at, count, puffs)` — 在 at 处迸出 count 颗彩色星星和 puffs 朵白色的卡通烟（数量在重新发射之前设好） | keywords: burst-stars, puff-burst, 迸星星, 卡通烟
 - `table_scene.player_hit(damage)` — 玩家中弹：镜头被打得往上一仰、歪向一边，然后晕乎乎地慢慢晃回来 | keywords: player-hit-camera, camera-knock, 玩家受击镜头, 镜头歪斜
-- `table_scene.dealer_die()` — 这条命没了：触手一阵抽搐，上身往前栽、头垂下来、瞳孔熄灭 | keywords: dealer-die, life-lost, 行刑人倒下, 一条命结束
-- `table_scene.transform_to(form)` — 换成下一个形态（下一条命）：吊灯闪几下灭掉，墙缝里的绿光涌出来；黑暗里旧形态的面具碎成片掉在桌上、 | keywords: transform-sequence, next-form, 变身演出, 下一形态
-- `table_scene.dealer_final_death()` — 最后一条命也没了：倒下以后背后的触手、长触手须和胸口之眼枯萎缩回去，发光的血管熄灭，上身再往下栽 | keywords: final-death, wither, 最终死亡, 触手枯萎
-- `table_scene._flicker_lamp(levels, step)` — 吊灯按 levels 依次跳到这些亮度，每一下停 step 秒（灯泡接触不良那种闪） | keywords: lamp-flicker, light-stutter, 吊灯闪烁, 灯光明灭
-- `table_scene._drop_hat()` — 礼帽从头上飞走，翻着跟头落到椅子后面 | keywords: hat-flies-off, drop-hat, 礼帽飞走, 掉帽子
-- `table_scene._shatter_mask(node_name, count)` — 面具碎成 count 片：从脸上迸开，翻滚着落到行刑人面前的桌上，一直留到这盘游戏结束 | keywords: mask-shards, shatter, 面具碎片, 碎裂
-- `main._process(delta)` — 回合倒计时：只在等玩家操作（点道具、点枪、选开枪对象）时走，道具演出期间暂停 | keywords: countdown-tick, turn-timeout, 倒计时更新, 超时
-- `main._on_turn_timeout()` — 时间到：枪替玩家随机选一个对象开火 | keywords: timeout-shot, random-target, 超时开枪, 随机目标
-- `main._aim_button(parent, text, font_size, min_size, callback)` — 开枪选项按钮：放进容器里由容器排版，min_size 统一宽度 | keywords: aim-button, option-layout, 开枪按钮, 选项排版
-- `main._start_game()` — 开始一局：换成对局音乐，开始流程 | keywords: start-game, game-music, 开始游戏, 对局音乐
-- `main._game_over(win)` — 一局结束：结算界面，音乐恢复并换回标题曲 | keywords: game-over, result-screen, 游戏结束, 结算界面
-- `main._do_load()` — 装弹演出：公布实弹/空包弹数、子弹立桌上再装进枪，然后两边各自摆上新发的道具 | keywords: reload-sequence, deal-items, 装弹演出, 发放道具
-- `main._player_turn()` — 玩家回合：每回合 TURN_SECONDS 秒（只在等玩家操作时走），用道具不换回合，开一枪结束回合 | keywords: player-turn, turn-timer, 玩家回合, 回合计时
-- `main._present_shot(res)` — 开枪演出：举枪、瞄准（音乐压闷）、开枪或空响（音乐放开）、拉枪栓、放下枪 | keywords: shot-sequence, suspense, 开枪流程, 紧张感
-- `main._player_hit_fx(damage)` — 玩家中弹：顿帧、白光，镜头被打得一仰一歪，血糊上镜头，耳鸣；黑屏片刻里只听得见心跳（音乐一直闷着）， | keywords: player-hit, blackout-wake, 玩家中弹, 黑屏醒来
-- `main._log(text)` — 记录框不滚动：从最旧的一条开始删，直到全部内容放得下，最新的一条总是完整可见 | keywords: log-panel, latest-message, 记录框, 最新消息
-- `sfx._exit_tree()` — 退出时停掉音乐、放掉曲子，否则正在播放的 OGG 会在退出时报资源未释放 | keywords: stop-music, exit-cleanup, 停止音乐, 退出清理
-- `sfx._build_music_bus()` — Music 总线（带低通滤波器）和音乐播放器 | keywords: music-bus, lowpass-filter, 音乐总线, 低通滤波器
-- `sfx.play_music(track, fade)` — 换背景音乐：旧的淡出、新的从头淡入，循环播放；已经在放同一首就不动 | keywords: play-music, crossfade, 播放音乐, 交叉淡入淡出
-- `sfx.muffle_music(on, duration)` — 把音乐压低成闷声（低通 + 降音量），用在扣扳机前那一下的紧张感；on 为 false 时恢复 | keywords: muffle-music, lowpass-duck, 音乐压低, 低通滤波
-- `sfx._set_cutoff(t, from_hz, to_hz)` — 低通截止频率按对数插值，听起来扫得均匀 | keywords: cutoff-sweep, log-interpolation, 截止频率, 对数插值
-- `sfx._tick()` — 倒计时最后 10 秒的滴答：很短的高频咔嗒 + 一点木头共鸣 | keywords: tick-sound, clock-sound, 倒计时滴答, 钟表声
-- `sfx._splat()` — 打进肉里的闷响：低频一撞加一团湿漉漉的噪声 | keywords: flesh-impact, splat-sound, 血肉闷响, 中弹声
-- `sfx._creature(seconds, f_from, f_to, rough, lp)` — 怪物的嘶叫：锯齿波从 f_from 滑到 f_to，带颤音、粗糙的随机抖动（rough）和气声， | keywords: creature-shriek, roar, 怪物嘶叫, 咆哮
-- `sfx._rumble()` — 变身前的地鸣：很低的隆隆声慢慢涌上来再退下去 | keywords: rumble, low-drone, 地鸣, 低频隆隆
-- `sfx._shatter()` — 白瓷碎裂：几下错开的清脆噪声和高频的叮当 | keywords: porcelain-shatter, break-sound, 瓷器碎裂, 碎片声
-- `sfx._squelch()` — 触手长出来的湿黏声：被低频随机起伏调制的闷噪声 | keywords: squelch, tentacle-grow, 湿黏声, 触手生长
-- `sfx._ring()` — 中弹后的耳鸣：一声细细的高频，两个频率差一点点所以有轻微的拍音，慢慢消失 | keywords: tinnitus, ear-ring, 耳鸣, 高频鸣响
-- `sfx._heartbeat()` — 心跳：咚——咚两下 | keywords: heartbeat, pulse, 心跳, 心跳声
-- `crt_panel.set_turn(text, seconds_left, total)` — 更新倒计时行；seconds_left 小于 0 表示这一行只显示文字（比如行刑人的回合） | keywords: turn-countdown, timer-display, 回合倒计时, 计时显示
-- `crt_panel._turn_row(font, y)` — 倒计时行：左边是谁的回合，右边是剩余秒数，下面一条随时间缩短的进度条；最后 10 秒变红闪烁 | keywords: countdown-row, progress-bar, 倒计时行, 进度条
-- `game_state.live_probability(actor)` — 站在 actor 的角度，当前这一发是实弹的概率。先按公开计数（装弹时的原样）和自己知道的子弹算， | keywords: live-probability, inverter-aware, 实弹概率, 反转器
-- `game_state._reveal(live, index)` — 一发子弹被亮出来（开枪或退膛），更新公开计数。被反转过的子弹亮出来的是翻过之后的样子， | keywords: public-tally, reveal-shell, 公开计数, 亮弹
-- `dealer_ai.decide(state, me, _rng)` — 决定下一个动作。只用公开信息（公布的数量、亮出来的子弹、谁用过反转器）和自己看到的子弹 | keywords: dealer-decision, odds-based-shot, 行刑人决策, 概率开枪
-- `blood_overlay.splash(damage)` — 溅一脸血：damage 越大血斑越多越大；血痕 2.6 秒淌完，2 秒后开始淡出 | keywords: splash-blood, hit-splash, 溅血, 中弹溅血
-- `blood_overlay.clear()` — 立刻擦干净（新开一盘时） | keywords: clear-blood, wipe, 擦掉血, 清屏
-- `blood_overlay._paint(damage)` — 画遮罩：R = 血斑，G = 血痕流到这里的时刻（0..1），B = 明暗 | keywords: paint-mask, drip-lines, 画血斑, 血痕
-- `blood_overlay._edge_point()` — 画面四周随机一点：上下各 30 像素、左右各 50 像素的边带 | keywords: edge-point, border-band, 边缘取点, 四周
-- `blood_overlay._blob(img, center, r)` — 一团边缘起伏的血斑，左上一侧亮一点像湿的高光 | keywords: blood-blob, wet-highlight, 屏幕血斑, 湿润高光
-- `blood_overlay._drip(img, start, length)` — 一道往下淌的血痕：每个像素记下血流到这里的时刻 | keywords: drip-line, arrival-time, 血痕下淌, 流淌时刻
+- `table_scene.dealer_die()` — 这条命没了：浣熊晕倒了——上身往前一趴、头垂下来、眼睛里的高光熄灭，头顶冒出一圈转着的小星星 | keywords: dealer-die, life-lost, 庄家倒下, 一条命结束
+- `table_scene.transform_to(form)` — 庄家重新坐直，再进入对应开局动作。 | keywords: dealer-transition, next-round-gesture, 庄家过场, 下一局动作
+- `table_scene.dealer_gesture(form)` — 在三局开始时依次点头、挽袖或把怀表扣在桌面。 | keywords: dealer-gesture, round-tell, 庄家动作, 局间演出
+- `table_scene.straighten_brooch()` — 浣熊放下枪后伸手扶正被打歪的胸针。 | keywords: straighten-brooch, dealer-composure, 扶正胸针, 庄家镇定
+- `table_scene.dealer_relief()` — 庄家对自己空响后放下枪，两爪短促地收紧又松开。 | keywords: dealer-relief, blank-reaction, 庄家松口气, 空响反应
+- `table_scene.dealer_final_death()` — 最后一条命也没了：浣熊彻底趴下，头顶的星星一直转 | keywords: final-death, flop-down, 最终死亡, 彻底趴下
+- `table_scene.shake(amount)` — 增大当前镜头震动强度 | keywords: camera-shake, table-scene, 镜头震动, 场景演出
+- `table_scene._tween_position(node, to, duration)` — 补间节点的位置并返回可等待的完成信号 | keywords: tween-position, table-scene, 位置补间, 场景演出
+- `table_tutorial.TableTutorial()` — 组织可操作的开枪和道具练习，管理台配朗读、提示与退出。 | keywords: table-tutorial, interactive-lesson, 桌面教学, 实操练习
+- `table_tutorial.build(host)` — 搭建不挡桌面道具的侧栏及独立语音播放器。 | keywords: tutorial-sidebar, lesson-controls, 教学侧栏, 课堂控件
+- `table_tutorial.run(chapter)` — 运行选定章节，并返回玩家是否完成教学。 | keywords: run-lesson, tutorial-result, 运行教学, 课堂结果
+- `table_tutorial._teach_shooting()` — 用空包连动、末发推断和可自由选择的概率题练习射击。 | keywords: teach-shooting, roulette-odds, 射击教学, 轮盘概率
+- `table_tutorial._teach_items()` — 逐件领取并使用八件道具，补做加倍出拳与跳过回合的练习。 | keywords: teach-items, item-exercises, 道具教学, 逐件练习
+- `table_tutorial._prepare(shells, item, show_load)` — 用固定或打乱的弹序搭好练习桌，必要时展示弹型数量。 | keywords: setup-exercise, tutorial-fixture, 准备练习, 教学弹序
+- `table_tutorial._shoot(line, target)` — 朗读指定射击提示，收到有效选择后沿用真实规则和出枪演出。 | keywords: practice-shot, guided-aim, 练习射击, 引导瞄准
+- `table_tutorial._wait_for_action(kind, target)` — 只接收当前练习允许的操作，错误选项留在原步骤并提示。 | keywords: tutorial-input, action-validation, 教学输入, 操作校验
+- `table_tutorial._wait_for_next(label)` — 在结果展示阶段等待玩家继续或退出。 | keywords: lesson-advance, result-pacing, 教学继续, 结果停留
+- `table_tutorial._speak(key)` — 同步切换提示文字与对应语音片段。 | keywords: speak-lesson, synced-subtitle, 朗读课堂, 字幕同步
+- `table_tutorial._replay_voice()` — 重新播放当前字幕的台配音频。 | keywords: replay-narration, offline-voice, 重听语音, 离线朗读
+- `table_tutorial._advance()` — 发送继续信号，接着展示下一步。 | keywords: continue-lesson, tutorial-button, 继续课堂, 教学按钮
+- `table_tutorial._request_exit()` — 停止朗读，释放正在等待玩家输入的教学步骤。 | keywords: leave-lesson, cancel-tutorial, 退出课堂, 取消教学
 
 ## 关键词索引 (Keyword Index)
 
 | 中文 | English |
 |---|---|
+| 刷卡入场 | card-gate |
+| 封面动效 | cover-animation |
+| 拳套轮盘封面 | roulette-cover |
+| 等待画面 | attract-screen |
+| 创建入场页 | build-card-gate |
+| 等待提示 | reader-caption |
+| 封面动画 | animate-cover |
+| 缓慢运镜 | camera-drift |
+| 绘制封面微尘 | draw-cover-dust |
+| 窗光 | window-light |
+| 键盘入场 | keyboard-entry |
+| 读卡快捷键 | card-shortcut |
+| 桌游计分板 | table-scoreboard |
+| 计分板 | crt-panel |
+| 面板文字 | panel-ink |
+| 面板弱色 | panel-dim |
+| 面板红色 | panel-red |
+| 面板绿色 | panel-green |
+| 像素爱心 | pixel-heart |
+| 生命图标 | life-icon |
+| 计分板初始化 | panel-init |
+| 底板 | panel-frame |
+| 闪烁重画 | blink-redraw |
+| 每帧更新 | panel-tick |
+| 回合倒计时 | turn-countdown |
+| 计时显示 | timer-display |
+| 刷新计分板 | show-state |
+| 显示状态 | refresh-panel |
+| 画计分板 | draw-panel |
+| 绘制 | scoreboard |
+| 生命行 | life-row |
+| 爱心排 | heart-row |
+| 画爱心 | draw-heart |
+| 像素图标 | pixel-icon |
+| 倒计时行 | countdown-row |
+| 进度条 | progress-bar |
+| 庄家智能 | dealer-ai |
+| 庄家决策 | decision-policy |
+| 自残阈值 | self-shot-threshold |
+| 风险控制 | risk-control |
+| 残血风险 | last-hp-risk |
+| 庄家决策 | dealer-ai |
+| 退弹下界 | beer-min-odds |
+| 退弹上界 | beer-max-odds |
+| 庄家决策 | dealer-decision |
+| 概率开枪 | odds-based-shot |
+| 攻击决策 | aggressive-action |
+| 可用道具 | usable-item |
+| 道具动作 | item-action |
+| 开枪动作 | shoot-action |
+| 游戏状态 | game-state |
+| 游戏规则 | rule-state |
+| 玩家编号 | player-id |
+| 游戏规则 | game-state |
+| 庄家编号 | dealer-id |
+| 道具上限 | item-limit |
+| 局数配置 | round-config |
+| 未上铐 | cuff-none |
+| 已上铐 | cuff-locked |
+| 挣脱手铐 | cuff-breaking |
+| 新开游戏 | new-game |
+| 开始一局 | start-round |
+| 最后一局 | final-round |
+| 对手编号 | other-actor |
+| 剩余子弹 | remaining-shells |
+| 需要装弹 | needs-reload |
+| 装填子弹 | load-shells |
+| 已知子弹 | known-shell |
+| 实弹概率 | live-probability |
+| 反转器 | inverter-aware |
+| 道具限制 | item-block |
+| 使用道具 | use-item |
+| 开枪结算 | resolve-shot |
+| 交出回合 | pass-turn |
+| 恢复生命 | heal-actor |
+| 结算伤害 | damage-actor |
+| 公开计数 | public-tally |
+| 亮弹 | reveal-shell |
+| 受击覆盖层 | hit-overlay |
+| 屏幕金星 | screen-effect |
+| 金星遮罩 | star-mask |
+| 遮罩尺寸 | mask-size |
+| 金星着色器 | star-shader |
+| 屏幕金星 | hit-overlay |
+| 金星初始化 | overlay-init |
+| 覆盖层 | star-overlay |
+| 眼冒金星 | pop-stars |
+| 中弹星星 | hit-stars |
+| 收起星星 | clear-stars |
+| 清屏 | wipe |
+| 着色器参数 | shader-param |
+| 补间回调 | tween-callback |
+| 画星星 | paint-mask |
+| 遮罩 | star-layout |
+| 边缘取点 | edge-point |
+| 四周 | border-band |
+| 四角星 | sparkle-star |
+| 闪光 | twinkle |
+| 星星像素 | star-pixel |
+| 点像素 | plot-pixel |
+| 道具目录 | item-catalog |
+| 道具定义 | items |
+| 放大镜标识 | magnifier-id |
+| 香烟标识 | cigarette-id |
+| 啤酒标识 | beer-id |
+| 拳套升级卡标识 | boost-id |
+| 手铐标识 | handcuffs-id |
+| 手机标识 | phone-id |
+| 反转器标识 | inverter-id |
+| 过期药标识 | medicine-id |
+| 全部道具 | all-items |
+| 道具说明表 | item-info |
+| 道具名称 | item-name |
+| 道具说明 | item-description |
+| 游戏流程 | main |
+| 局数数字 | round-numerals |
+| 实弹文字 | live-label |
+| 空包弹文字 | blank-label |
+| 界面配色 | ui-palette |
+| 主题色 | theme-colors |
+| 面板背景 | panel-background |
+| 面板边框 | panel-border |
+| 正文颜色 | text-color |
+| 文字描边 | text-outline |
+| 回合时限 | turn-seconds |
+| 倒计时 | countdown |
+| 像素字体 | pixel-font |
+| 后期着色器 | post-shader |
+| 三维渲染倍率 | world-render-scale |
+| 高清视口 | supersampled-view |
+| 回退字体 | fallback-fonts |
+| 主场景初始化 | main-ready |
+| 倒计时更新 | countdown-tick |
+| 超时 | turn-timeout |
+| 超时开枪 | timeout-shot |
+| 随机目标 | random-target |
+| 构建界面 | build-ui |
+| 同步三维视口 | resize-world-view |
+| 视口尺寸 | viewport-sizing |
+| 创建主题 | make-theme |
+| 圆角方框 | rounded-box |
+| 界面底板 | ui-stylebox |
+| 创建标签 | create-label |
+| 开枪按钮 | aim-button |
+| 选项排版 | option-layout |
+| 显示菜单 | show-menu |
+| 显示标题 | show-title |
+| 等待页重试 | retry-waiting-reader |
+| 入场恢复 | admission-recovery |
+| 读卡测试 | card-test-menu |
+| 读卡接入 | reader-integration |
+| 刷新读卡测试 | refresh-card-test |
+| 读卡连接 | reader-connection |
+| 收到卡号 | card-received |
+| 卡号遮罩 | masked-card |
+| 教学菜单 | tutorial-menu |
+| 章节选择 | chapter-selection |
+| 开始教学 | start-tutorial |
+| 课堂收尾 | lesson-lifecycle |
+| 显示规则 | show-rules |
+| 开始游戏 | start-game |
+| 对局音乐 | game-music |
+| 游戏结束 | game-over |
+| 结算界面 | result-screen |
+| 运行整盘 | run-game |
+| 庄家过场 | dealer-transition |
+| 局间提示 | round-intro |
+| 装弹演出 | reload-sequence |
+| 发放道具 | deal-items |
+| 玩家回合 | player-turn |
+| 回合计时 | turn-timer |
+| 庄家回合 | dealer-turn |
+| 玩家输入 | player-input |
+| 点击道具 | item-clicked |
+| 点击枪械 | gun-clicked |
+| 选择目标 | choose-target |
+| 取消瞄准 | cancel-aim |
+| 道具演出 | present-item |
+| 开枪流程 | shot-sequence |
+| 紧张感 | suspense |
+| 庄家中弹 | dealer-hit-fx |
+| 受击演出 | impact-feedback |
+| 玩家中弹 | player-hit |
+| 眼冒金星 | seeing-stars |
+| 本局落败 | announce-defeat |
+| 顿帧 | hit-stop |
+| 打击停顿 | impact-freeze |
+| 色差抖动 | aberration-kick |
+| 冲击感 | impact-distortion |
+| 屏幕闪光 | screen-flash |
+| 设置暗度 | set-fade |
+| 暗度补间 | tween-fade |
+| 局名横幅 | round-banner |
+| 等待秒数 | wait-seconds |
+| 刷新画面 | refresh-view |
+| 设置字幕 | set-subtitle |
+| 记录框 | log-panel |
+| 最新消息 | latest-message |
+| 角色称呼 | actor-name |
+| 子弹名称 | shell-label |
+| 游戏模型 | game-props |
+| 模型材质 | props |
+| 资源目录 | asset-dir |
+| 模型目录 | model-dir |
+| 贴图目录 | texture-dir |
+| 材质规格 | material-spec |
+| 材质键 | material-key |
 | 网格节点 | mesh-part |
 | 拼装部件 | add-mesh |
 | 新建材质 | new-material |
@@ -119,10 +467,12 @@ scripts · 游戏逻辑与 3D 场景
 | 自发光 | emissive |
 | 材质表 | material-table |
 | 材质缓存 | material-cache |
-| 触手材质 | tentacle-material |
-| 摆动着色器 | sway-shader |
 | 弹壳材质 | shell-hull-material |
 | 实弹颜色 | live-blank-color |
+| 星星贴图 | star-sprite |
+| 彩色星星 | sparkle-texture |
+| 创可贴 | bandaid-texture |
+| 胶布贴图 | plaster |
 | 加载贴图 | load-texture |
 | 像素贴图 | pixel-texture |
 | 道具格 | item-slot |
@@ -131,7 +481,7 @@ scripts · 游戏逻辑与 3D 场景
 | 替换材质 | material-override |
 | 递归换材质 | apply-materials |
 | 面材质 | surface-override |
-| 霰弹枪 | shotgun |
+| 拳套枪 | punch-gun |
 | 枪模型 | gun-model |
 | 霰弹 | shotgun-shell |
 | 子弹模型 | shell-model |
@@ -139,6 +489,109 @@ scripts · 游戏逻辑与 3D 场景
 | 桌面道具 | table-item |
 | 行刑人 | dealer |
 | 庄家模型 | dealer-model |
+| 游戏音频 | game-audio |
+| 游戏音效 | sfx |
+| 采样率 | sample-rate |
+| 背景音乐 | background-music |
+| 曲目表 | track-list |
+| 音乐音量 | music-volume |
+| 音乐总线名 | music-bus-name |
+| 正常截止频率 | open-cutoff |
+| 压闷截止频率 | muffled-cutoff |
+| 静音音量 | silent-volume |
+| 音频初始化 | audio-ready |
+| 播放音效 | play-sound |
+| 停止音乐 | stop-music |
+| 退出清理 | exit-cleanup |
+| 音乐总线 | music-bus |
+| 低通滤波器 | lowpass-filter |
+| 播放音乐 | play-music |
+| 交叉淡入淡出 | crossfade |
+| 停止背景音乐 | stop-background-music |
+| 教学语音 | narration-space |
+| 音乐压低 | muffle-music |
+| 低通滤波 | lowpass-duck |
+| 截止频率 | cutoff-sweep |
+| 对数插值 | log-interpolation |
+| 采样转音频 | samples-to-stream |
+| 采样缓冲 | sample-buffer |
+| 噪声采样 | noise-sample |
+| 金属撞击 | metal-clack |
+| 弹簧音效 | spring-sound |
+| 出拳音效 | punch-sound |
+| 空弹咔嗒 | blank-click |
+| 拉栓音效 | rack-sound |
+| 装弹音效 | insert-sound |
+| 道具音效 | item-sound |
+| 回血音效 | heal-sound |
+| 拒绝音效 | deny-sound |
+| 换拳套音效 | glove-swap-sound |
+| 双重扣合 | double-click |
+| 手铐音效 | cuff-sound |
+| 胜利音效 | win-sound |
+| 伤心长号 | sad-trombone |
+| 失败音效 | lose-sound |
+| 落桌音效 | thud-sound |
+| 倒计时滴答 | tick-sound |
+| 钟表声 | clock-sound |
+| 卡通撞击 | cartoon-bonk |
+| 中弹声 | hit-sound |
+| 哎哟声 | squeak-ouch |
+| 玩具吱声 | toy-squeak |
+| 当当当 | tada-fanfare |
+| 换装完成 | costume-done |
+| 魔法咻声 | magic-whoosh |
+| 换装开始 | costume-start |
+| 叮叮铃声 | sparkle-chime |
+| 闪亮 | twinkle-sound |
+| 小鸟啾啾 | dizzy-tweet |
+| 晕眩声 | bird-chirp |
+| 赌桌场景 | table-scene |
+| 场景演出 | scene-animation |
+| 场景演出 | table-scene |
+| 相机位置 | camera-position |
+| 相机目标 | camera-target |
+| 头部位置 | head-position |
+| 肩部锚点 | shoulder-anchors |
+| 平放双手 | hand-rest |
+| 被铐双手 | hand-cuffed |
+| 道具列坐标 | slot-columns |
+| 道具行坐标 | slot-rows |
+| 道具填格顺序 | slot-fill-order |
+| 道具缩放 | item-scale |
+| 子弹展示排 | shell-row |
+| 枪械缩放 | gun-scale |
+| 离槽高度 | dock-lift |
+| 取放净空 | gun-clearance |
+| 手臂长度 | arm-length |
+| 肘部方向 | elbow-pole |
+| 前臂长度 | forearm-length |
+| 肘部方向 | elbow-poles |
+| 张手腕点 | open-wrist |
+| 握拳腕点 | fist-wrist |
+| 枪托位置 | gun-butt |
+| 握把位置 | grip-point |
+| 手枪握把 | pistol-grip |
+| 握把轴向 | grip-axis |
+| 枪管握点 | barrel-grip |
+| 庄家握点 | dealer-grips |
+| 最小缩放 | minimum-scale |
+| 吊灯位置 | lamp-position |
+| 挂点 | lamp-pivot |
+| 吊灯挂点 | lamp-anchor |
+| 光锥着色器 | light-cone-shader |
+| 体积光 | fake-volumetric |
+| 窗户日光 | window-light |
+| 日光 | daylight |
+| 庄家局名 | dealer-round-style |
+| 回合动作 | round-gesture |
+| 躯干节点 | torso-nodes |
+| 胸针节点 | brooch-node |
+| 怀表落点 | watch-position |
+| 庄家怀表 | dealer-watch |
+| 躯干支点 | hip-pivot |
+| 后仰 | torso-lean |
+| 场景初始化 | scene-ready |
 | 每帧更新 | frame-update |
 | 吊灯摆动 | lamp-swing |
 | 环境设置 | world-environment |
@@ -151,8 +604,19 @@ scripts · 游戏逻辑与 3D 场景
 | 光锥 | light-cone |
 | 灰尘粒子 | dust-particles |
 | 浮尘 | floating-dust |
-| 枪口火光 | muzzle-flash |
-| 硝烟 | gun-smoke |
+| 创建庄家 | build-dealer |
+| 躯干变换 | lean-transform |
+| 后仰变换 | torso-pivot |
+| 摆放躯干部件 | place-torso-parts |
+| 胸针姿势 | brooch-pose |
+| 星星材质 | star-material |
+| 粒子材质 | particle-material |
+| 星星粒子 | star-burst |
+| 卡通烟 | cartoon-puff |
+| 晕眩星星 | dizzy-stars |
+| 头顶转圈 | orbit-ring |
+| 创建枪械 | build-gun |
+| 道具格位置 | slot-position |
 | 手臂IK | arm-ik |
 | 肘部求解 | elbow-solve |
 | 手臂段 | arm-segment |
@@ -165,179 +629,215 @@ scripts · 游戏逻辑与 3D 场景
 | 伸手 | reach |
 | 放下枪 | release-gun |
 | 松手 | let-go |
+| 枪槽高亮 | dock-hover |
+| 指针射线 | pointer-ray |
+| 枪械输入 | gun-input |
+| 道具输入 | item-input |
+| 鼠标左键 | left-click |
+| 设置悬停 | set-hover |
+| 清除悬停 | clear-hover |
+| 重置本局 | reset-round |
+| 摆放道具 | add-items |
+| 空道具格 | free-slot |
 | 点击范围 | pick-shape |
 | 道具拾取 | item-picking |
+| 道具动画 | animate-item |
+| 道具目标 | item-target |
+| 显示手铐 | set-cuffed |
+| 展示子弹 | show-shells |
+| 装弹动画 | animate-loading |
+| 清空展示弹 | clear-shells |
+| 查看子弹 | peek-shell |
+| 拉动枪栓 | rack-gun |
+| 抛出弹壳 | eject-shell |
+| 弹壳弧线 | shell-arc |
 | 持枪姿势 | gun-pose |
 | 瞄准姿势 | aim-pose |
+| 瞄准变换 | aim-transform |
 | 枪托定位 | butt-placement |
 | 持枪瞄准 | shouldered-aim |
+| 缩放变换 | scaled-transform |
 | 移动枪 | move-gun |
 | 握枪动画 | hold-animation |
-| 开枪演出 | fire-effects |
-| 后坐 | recoil |
-| 倒计时更新 | countdown-tick |
-| 超时 | turn-timeout |
-| 超时开枪 | timeout-shot |
-| 随机目标 | random-target |
-| 开枪按钮 | aim-button |
-| 选项排版 | option-layout |
-| 开始游戏 | start-game |
-| 对局音乐 | game-music |
-| 游戏结束 | game-over |
-| 结算界面 | result-screen |
-| 装弹演出 | reload-sequence |
-| 发放道具 | deal-items |
-| 玩家回合 | player-turn |
-| 回合计时 | turn-timer |
-| 开枪流程 | shot-sequence |
-| 紧张感 | suspense |
-| 玩家中弹 | player-hit |
-| 黑屏醒来 | blackout-wake |
-| 记录框 | log-panel |
-| 最新消息 | latest-message |
-| 停止音乐 | stop-music |
-| 退出清理 | exit-cleanup |
-| 音乐总线 | music-bus |
-| 低通滤波器 | lowpass-filter |
-| 播放音乐 | play-music |
-| 交叉淡入淡出 | crossfade |
-| 音乐压低 | muffle-music |
-| 低通滤波 | lowpass-duck |
-| 截止频率 | cutoff-sweep |
-| 对数插值 | log-interpolation |
-| 倒计时滴答 | tick-sound |
-| 钟表声 | clock-sound |
-| 回合倒计时 | turn-countdown |
-| 计时显示 | timer-display |
-| 倒计时行 | countdown-row |
-| 进度条 | progress-bar |
-| 实弹概率 | live-probability |
-| 反转器 | inverter-aware |
-| 公开计数 | public-tally |
-| 亮弹 | reveal-shell |
-| 行刑人决策 | dealer-decision |
-| 概率开枪 | odds-based-shot |
-| 资源目录 | asset-dir |
-| 模型目录 | model-dir |
-| 材质规格 | material-spec |
-| 材质键 | material-key |
-| 触手着色器 | tentacle-shader |
-| 顶点动画 | vertex-animation |
-| 挂点 | lamp-pivot |
-| 体积光 | fake-volumetric |
-| 蜡烛灯光 | candle-lights |
-| 墙缝绿光 | crack-glow |
-| 手臂长度 | arm-length |
-| 肘部方向 | elbow-pole |
-| 枪托位置 | gun-butt |
-| 握把位置 | grip-point |
-| 背景音乐 | background-music |
-| 曲目表 | track-list |
-| 回合时限 | turn-seconds |
-| 倒计时 | countdown |
-| 自残阈值 | self-shot-threshold |
-| 风险控制 | risk-control |
-| 躯干变换 | lean-transform |
-| 后仰变换 | torso-pivot |
-| 摆放躯干部件 | place-torso-parts |
-| 部件生长 | part-growth |
-| 血雾粒子 | blood-particles |
-| 血滴粒子 | blood-droplets |
-| 切换形态 | set-form |
-| 显示部件 | show-parts |
+| 枪械插值 | lerp-gun |
+| 出拳演出 | punch-shot |
+| 弹簧伸缩 | spring-extension |
+| 拳套位置 | position-glove |
+| 拉伸弹簧 | stretch-spring |
+| 重置拳套 | reset-punch |
+| 关闭仓盖 | closed-hatch |
+| 枪械闪光 | flash-gun |
+| 回合提示 | turn-indicator |
+| 眼睛高光 | eye-sparkle |
+| 设置阶段 | set-form |
+| 局间配饰 | round-props |
 | 新开一盘 | reset-game |
-| 重置行刑人 | reset-dealer |
-| 行刑人受击 | dealer-hit |
+| 重置庄家 | reset-dealer |
+| 庄家受击 | dealer-hit |
 | 受击反应 | hit-reaction |
-| 喷血 | spray-blood |
-| 体液颜色 | ichor-color |
-| 椅背溅血 | splat-behind |
-| 血迹 | blood-decal |
-| 伤口 | head-wound |
-| 受伤痕迹 | damage-mark |
-| 脸面深度 | face-depth |
-| 头部基本形 | head-base-shape |
+| 迸星星 | burst-stars |
+| 卡通烟 | puff-burst |
 | 玩家受击镜头 | player-hit-camera |
 | 镜头歪斜 | camera-knock |
-| 行刑人倒下 | dealer-die |
+| 庄家倒下 | dealer-die |
 | 一条命结束 | life-lost |
-| 变身演出 | transform-sequence |
-| 下一形态 | next-form |
+| 下一局动作 | next-round-gesture |
+| 庄家动作 | dealer-gesture |
+| 局间演出 | round-tell |
+| 扶正胸针 | straighten-brooch |
+| 庄家镇定 | dealer-composure |
+| 庄家松口气 | dealer-relief |
+| 空响反应 | blank-reaction |
 | 最终死亡 | final-death |
-| 触手枯萎 | wither |
-| 吊灯闪烁 | lamp-flicker |
-| 灯光明灭 | light-stutter |
-| 礼帽飞走 | hat-flies-off |
-| 掉帽子 | drop-hat |
-| 面具碎片 | mask-shards |
-| 碎裂 | shatter |
-| 行刑人变身 | dealer-transform |
-| 换形态 | next-life |
-| 行刑人中弹 | dealer-hit-fx |
-| 受击演出 | impact-feedback |
-| 顿帧 | hit-stop |
-| 打击停顿 | impact-freeze |
-| 色差抖动 | aberration-kick |
-| 冲击感 | impact-distortion |
-| 血肉闷响 | flesh-impact |
-| 中弹声 | splat-sound |
-| 怪物嘶叫 | creature-shriek |
-| 咆哮 | roar |
-| 地鸣 | rumble |
-| 低频隆隆 | low-drone |
-| 瓷器碎裂 | porcelain-shatter |
-| 碎片声 | break-sound |
-| 湿黏声 | squelch |
-| 触手生长 | tentacle-grow |
-| 耳鸣 | tinnitus |
-| 高频鸣响 | ear-ring |
-| 心跳 | heartbeat |
-| 心跳声 | pulse |
-| 溅血贴图 | blood-splat |
-| 血斑 | splatter-texture |
-| 溅血 | splash-blood |
-| 中弹溅血 | hit-splash |
-| 擦掉血 | clear-blood |
-| 清屏 | wipe |
-| 画血斑 | paint-mask |
-| 血痕 | drip-lines |
-| 边缘取点 | edge-point |
-| 四周 | border-band |
-| 屏幕血斑 | blood-blob |
-| 湿润高光 | wet-highlight |
-| 血痕下淌 | drip-line |
-| 流淌时刻 | arrival-time |
+| 彻底趴下 | flop-down |
+| 镜头震动 | camera-shake |
+| 位置补间 | tween-position |
+| 桌面教学 | table-tutorial |
+| 实操练习 | interactive-lesson |
+| 教学文稿 | tutorial-lines |
+| 朗读字幕 | voice-script |
+| 课堂标题 | lesson-titles |
+| 教学章节 | tutorial-chapters |
+| 教学侧栏 | tutorial-sidebar |
+| 课堂控件 | lesson-controls |
+| 运行教学 | run-lesson |
+| 课堂结果 | tutorial-result |
+| 射击教学 | teach-shooting |
+| 轮盘概率 | roulette-odds |
+| 道具教学 | teach-items |
+| 逐件练习 | item-exercises |
+| 准备练习 | setup-exercise |
+| 教学弹序 | tutorial-fixture |
+| 练习射击 | practice-shot |
+| 引导瞄准 | guided-aim |
+| 教学输入 | tutorial-input |
+| 操作校验 | action-validation |
+| 教学继续 | lesson-advance |
+| 结果停留 | result-pacing |
+| 朗读课堂 | speak-lesson |
+| 字幕同步 | synced-subtitle |
+| 重听语音 | replay-narration |
+| 离线朗读 | offline-voice |
+| 继续课堂 | continue-lesson |
+| 教学按钮 | tutorial-button |
+| 退出课堂 | leave-lesson |
+| 取消教学 | cancel-tutorial |
 
 ## 类型导出 (Type Exports)
 
-- `Props`（class_name）— `MODEL_DIR` / `TEXTURE_DIR`（资源目录，keywords: asset-dir, model-dir, 资源目录, 模型目录）、`TENTACLE_SHADER`（keywords: tentacle-shader, vertex-animation, 触手着色器, 顶点动画）、`MATERIALS`（材质 key → [颜色, 粗糙度, 金属度, 贴图名, 自发光强度]，keywords: material-spec, material-key, 材质规格, 材质键）。
-- `TableScene`（class_name）— 信号 `item_clicked(index)`、`gun_clicked`、`hover_changed(text)`；常量 `LAMP_POS` / `LAMP_PIVOT`（keywords: lamp-position, lamp-pivot, 吊灯位置, 挂点）、`LIGHT_CONE_SHADER`（keywords: light-cone-shader, fake-volumetric, 光锥着色器, 体积光）、`CANDLE_LIGHTS` / `CRACK_LIGHT_POS`（keywords: candle-lights, crack-glow, 蜡烛灯光, 墙缝绿光）、`UPPER_ARM` / `FOREARM` / `ELBOW_POLES`（keywords: arm-length, elbow-pole, 手臂长度, 肘部方向）、`BUTT` / `PISTOL_GRIP` / `PISTOL_GRIP_AXIS` / `BARREL_GRIP`（keywords: gun-butt, grip-point, 枪托位置, 握把位置）、`DEALER_GRIPS`（每个行刑人持枪姿势两只手握哪里）、`FORM_NODES`（每个形态显示哪些形态部件，和 `build_dealer.py` 一致；keywords: dealer-forms, form-parts, 行刑人形态, 形态部件）、`FORM_STYLE`（每个形态的名字、瞳孔颜色、血色和发光；keywords: form-style, blood-color, 形态样式, 血色）、`TORSO_NODES` / `HEAD_FORM_NODES`（跟着躯干后仰的节点、挂在头上随形态长出的节点）、`HIP_PIVOT`（躯干前后仰的支点；keywords: hip-pivot, torso-lean, 躯干支点, 后仰）；属性 `dealer_form`（当前形态）。
-- `Sfx`（class_name）— 常量 `MUSIC`（曲目表：menu = Bleak Terminal，game = Omen；keywords: background-music, track-list, 背景音乐, 曲目表）、`MUSIC_DB`（各曲播放音量）、`MUSIC_BUS`（运行时创建的 Music 总线，带一个低通滤波器）。
-- `DealerAI`（class_name）— 常量 `SELF_SHOT_MAX_P` / `SELF_SHOT_MAX_P_LAST_HP`（打自己的实弹概率上限，生命只剩 1 点时更低；keywords: self-shot-threshold, risk-control, 自残阈值, 风险控制）、`BEER_MIN_P` / `BEER_MAX_P`（最拿不准时先用啤酒退一发）。
-- `GameState`（class_name）— 新增 `inverted`（被反转器翻过的子弹下标，公开信息）。
-- `main.gd` 常量 `TURN_SECONDS`（玩家每回合思考时间 30 秒；keywords: turn-seconds, countdown, 回合时限, 倒计时）。
-- `main._transform_dealer(form)` — 行刑人这条命没了，换成下一个形态：音乐压闷，灯灭、变身，灯亮时按新形态的颜色闪一下，再加一声嘶吼 | keywords: dealer-transform, next-life, 行刑人变身, 换形态
-- `main._dealer_hit_fx(damage)` — 行刑人中弹：顿帧、闪白、色差猛地一抖；场景里喷血、后仰、触手抽搐，加上血肉闷响和这个形态的嘶叫 | keywords: dealer-hit-fx, impact-feedback, 行刑人中弹, 受击演出
-- `main._hit_stop(seconds)` — 顿帧：中弹那一下整个世界放慢到 5%，按真实时间过 seconds 秒后恢复（恢复成原来的倍率，测试里的加速不受影响） | keywords: hit-stop, impact-freeze, 顿帧, 打击停顿
-- `main._aberration_kick(strength)` — 色差猛地一抖再回到平时的 0.9 | keywords: aberration-kick, impact-distortion, 色差抖动, 冲击感
-- `BloodOverlay`（class_name，`TextureRect`）— 常量 `SIZE`（遮罩分辨率 320×180；keywords: blood-mask, mask-size, 溅血遮罩, 遮罩尺寸）、`SHADER`；方法 `splash(damage)`、`clear()`。
-- `Items`、`CrtPanel`（class_name）。
+- `card_gate.CardGate`（class_name）— 用带有轻微运镜的游戏封面等待刷卡或键盘入场。 | keywords: card-gate, cover-animation, 刷卡入场, 封面动效
+- `card_gate.COVER`（常量）— 入场页使用的全屏桌游室封面。 | keywords: roulette-cover, attract-screen, 拳套轮盘封面, 等待画面
+- `crt_panel.CrtPanel`（class_name）— 绘制米白色桌游计分板、像素生命和回合倒计时 | keywords: table-scoreboard, crt-panel, 桌游计分板, 计分板
+- `crt_panel.INK`（常量）— 计分板正文的深青色 | keywords: panel-ink, crt-panel, 面板文字, 计分板
+- `crt_panel.DIM`（常量）— 计分板分隔线和空心爱心的浅色 | keywords: panel-dim, crt-panel, 面板弱色, 计分板
+- `crt_panel.RED`（常量）— 生命爱心和倒计时警示的红色 | keywords: panel-red, crt-panel, 面板红色, 计分板
+- `crt_panel.GREEN`（常量）— 回合进度条的绿色 | keywords: panel-green, crt-panel, 面板绿色, 计分板
+- `crt_panel.HEART`（常量）— 一颗 9×8 的像素爱心：# 是心，o 是左上角的白色高光 | keywords: pixel-heart, life-icon, 像素爱心, 生命图标
+- `dealer_ai.DealerAI`（class_name）— 仅根据公开信息和已知子弹选择道具或开枪目标 | keywords: dealer-ai, decision-policy, 庄家智能, 庄家决策
+- `dealer_ai.SELF_SHOT_MAX_P`（常量）— 赌概率时，只有实弹概率不超过这个值才打自己（赌中空包弹能多行动一次）；再高就打对手 | keywords: self-shot-threshold, risk-control, 自残阈值, 风险控制
+- `dealer_ai.SELF_SHOT_MAX_P_LAST_HP`（常量）— 自己只剩 1 点生命时更保守：几乎可以确定是空包弹才打自己，否则一枪就死 | keywords: last-hp-risk, dealer-ai, 残血风险, 庄家决策
+- `dealer_ai.BEER_MIN_P`（常量）— 实弹概率落在这个区间（最拿不准）时，手里有啤酒就先退一发，看清再说 | keywords: beer-min-odds, dealer-ai, 退弹下界, 庄家决策
+- `dealer_ai.BEER_MAX_P`（常量）— 优先退弹的实弹概率区间上界 | keywords: beer-max-odds, dealer-ai, 退弹上界, 庄家决策
+- `game_state.GameState`（class_name）— 维护子弹、生命、道具和回合的纯规则状态 | keywords: game-state, rule-state, 游戏状态, 游戏规则
+- `game_state.PLAYER`（常量）— 玩家在双方状态数组中的下标 | keywords: player-id, game-state, 玩家编号, 游戏规则
+- `game_state.DEALER`（常量）— 庄家在双方状态数组中的下标 | keywords: dealer-id, game-state, 庄家编号, 游戏规则
+- `game_state.MAX_ITEMS`（常量）— 每名角色能够同时持有的道具上限 | keywords: item-limit, game-state, 道具上限, 游戏规则
+- `game_state.ROUNDS`（常量）— 每一局的配置：生命上限、每次装弹给双方各发几件道具 | keywords: round-config, game-state, 局数配置, 游戏规则
+- `game_state.CUFF_NONE`（常量）— 手铐状态 | keywords: cuff-none, game-state, 未上铐, 游戏规则
+- `game_state.CUFF_LOCKED`（常量）— 下一回合将被手铐跳过的状态 | keywords: cuff-locked, game-state, 已上铐, 游戏规则
+- `game_state.CUFF_BREAKING`（常量）— 已跳过回合但暂时不能再次上铐的状态 | keywords: cuff-breaking, game-state, 挣脱手铐, 游戏规则
+- `hit_overlay.HitOverlay`（class_name）— 在玩家受击时绘制并渐隐屏幕边缘的像素金星 | keywords: hit-overlay, screen-effect, 受击覆盖层, 屏幕金星
+- `hit_overlay.SIZE`（常量）— 遮罩分辨率：画面 640×360 的一半 | keywords: star-mask, mask-size, 金星遮罩, 遮罩尺寸
+- `hit_overlay.SHADER`（常量）— 屏幕金星的像素着色器资源 | keywords: star-shader, hit-overlay, 金星着色器, 屏幕金星
+- `items.Items`（class_name）— 定义全部道具标识、中文名称和效果说明 | keywords: item-catalog, items, 道具目录, 道具定义
+- `items.MAGNIFIER`（常量）— 查看当前子弹的放大镜道具标识 | keywords: magnifier-id, items, 放大镜标识, 道具定义
+- `items.CIGARETTE`（常量）— 恢复一点生命的香烟道具标识 | keywords: cigarette-id, items, 香烟标识, 道具定义
+- `items.BEER`（常量）— 退出当前子弹的啤酒道具标识 | keywords: beer-id, items, 啤酒标识, 道具定义
+- `items.BOOST`（常量）— 使下一次击发伤害加倍的拳套升级卡标识 | keywords: boost-id, items, 拳套升级卡标识, 道具定义
+- `items.HANDCUFFS`（常量）— 让对手跳过回合的手铐道具标识 | keywords: handcuffs-id, items, 手铐标识, 道具定义
+- `items.PHONE`（常量）— 查看未来子弹的一次性手机道具标识 | keywords: phone-id, items, 手机标识, 道具定义
+- `items.INVERTER`（常量）— 翻转当前子弹类型的反转器道具标识 | keywords: inverter-id, items, 反转器标识, 道具定义
+- `items.MEDICINE`（常量）— 随机恢复或扣除生命的过期药道具标识 | keywords: medicine-id, items, 过期药标识, 道具定义
+- `items.ALL`（常量）— 可随机发放的全部道具标识 | keywords: all-items, items, 全部道具, 道具定义
+- `items.INFO`（常量）— 按道具标识索引的中文名称与效果说明 | keywords: item-info, items, 道具说明表, 道具定义
+- `main.P`（常量）— 玩家在游戏状态中的编号 | keywords: player-id, main, 玩家编号, 游戏流程
+- `main.D`（常量）— 庄家在游戏状态中的编号 | keywords: dealer-id, main, 庄家编号, 游戏流程
+- `main.CN_NUM`（常量）— 局数显示用的中文数字 | keywords: round-numerals, main, 局数数字, 游戏流程
+- `main.LIVE`（常量）— 实弹名称的红色富文本 | keywords: live-label, main, 实弹文字, 游戏流程
+- `main.BLANK`（常量）— 空包弹名称的蓝色富文本 | keywords: blank-label, main, 空包弹文字, 游戏流程
+- `main.ACCENT`（常量）— 界面配色：标题和强调用暖铜色，面板是半透明的深青，按钮是灰绿，文字奶油白、描深青边 | keywords: ui-palette, theme-colors, 界面配色, 主题色
+- `main.PANEL_BG`（常量）— 界面面板的半透明深青底色 | keywords: panel-background, main, 面板背景, 游戏流程
+- `main.PANEL_BORDER`（常量）— 界面面板的暖铜色边框色 | keywords: panel-border, main, 面板边框, 游戏流程
+- `main.TEXT`（常量）— 界面正文的奶油白颜色 | keywords: text-color, main, 正文颜色, 游戏流程
+- `main.OUTLINE`（常量）— 界面文字描边的深青色 | keywords: text-outline, main, 文字描边, 游戏流程
+- `main.TURN_SECONDS`（常量）— 玩家每回合的思考时间（秒），最后 10 秒每秒滴答一声，到点随机开一枪 | keywords: turn-seconds, countdown, 回合时限, 倒计时
+- `main.PIXEL_FONT`（常量）— 界面使用的中文像素字体资源 | keywords: pixel-font, main, 像素字体, 游戏流程
+- `main.POST_SHADER`（常量）— 三维画面显示时使用的后期着色器资源 | keywords: post-shader, main, 后期着色器, 游戏流程
+- `main.WORLD_RENDER_SCALE`（常量）— 三维渲染相对 HUD 排版的尺寸倍率。 | keywords: world-render-scale, supersampled-view, 三维渲染倍率, 高清视口
+- `main.FALLBACK_FONTS`（常量）— 中文像素字体之外的系统字体回退顺序 | keywords: fallback-fonts, main, 回退字体, 游戏流程
+- `props.Props`（class_name）— 加载模型并提供像素材质、道具和卡通贴图 | keywords: game-props, props, 游戏模型, 模型材质
+- `props.MODEL_DIR`（常量）— 模型和贴图目录（由 art 模块生成） | keywords: asset-dir, model-dir, 资源目录, 模型目录
+- `props.TEXTURE_DIR`（常量）— 环境贴图与道具标签的资源根目录 | keywords: texture-dir, props, 贴图目录, 模型材质
+- `props.MATERIALS`（常量）— 材质表：key → [颜色, 粗糙度, 金属度, 贴图名（空 = 无贴图）, 自发光强度（0 = 不发光）] | keywords: material-spec, material-key, 材质规格, 材质键
+- `sfx.Sfx`（class_name）— 合成游戏音效并管理背景音乐和低通滤波 | keywords: game-audio, sfx, 游戏音频, 游戏音效
+- `sfx.RATE`（常量）— 程序合成音效的采样率 | keywords: sample-rate, sfx, 采样率, 游戏音效
+- `sfx.MUSIC`（常量）— 背景音乐：标题/结算用阴冷的氛围曲，对局中用工业节拍 | keywords: background-music, track-list, 背景音乐, 曲目表
+- `sfx.MUSIC_DB`（常量）— 两首曲子的响度不一样（omen 很响），各自的播放音量让它们听起来差不多大，并且压在音效下面 | keywords: music-volume, sfx, 音乐音量, 游戏音效
+- `sfx.MUSIC_BUS`（常量）— 背景音乐独立使用的音频总线名称 | keywords: music-bus-name, sfx, 音乐总线名, 游戏音效
+- `sfx.OPEN_HZ`（常量）— 音乐正常播放时的低通截止频率 | keywords: open-cutoff, sfx, 正常截止频率, 游戏音效
+- `sfx.MUFFLED_HZ`（常量）— 音乐压闷时的低通截止频率 | keywords: muffled-cutoff, sfx, 压闷截止频率, 游戏音效
+- `sfx.SILENT_DB`（常量）— 音乐交叉淡入淡出的静音基准音量 | keywords: silent-volume, sfx, 静音音量, 游戏音效
+- `table_scene.TableScene`（class_name）— 构建儿童房赌桌并执行模型交互、持枪和卡通演出 | keywords: table-scene, scene-animation, 赌桌场景, 场景演出
+- `table_scene.P`（常量）— 玩家在场景双方数组中的下标 | keywords: player-id, table-scene, 玩家编号, 场景演出
+- `table_scene.D`（常量）— 庄家在场景双方数组中的下标 | keywords: dealer-id, table-scene, 庄家编号, 场景演出
+- `table_scene.CAMERA_POS`（常量）— 玩家视角相机的默认位置 | keywords: camera-position, table-scene, 相机位置, 场景演出
+- `table_scene.CAMERA_TARGET`（常量）— 玩家视角相机默认注视的位置 | keywords: camera-target, table-scene, 相机目标, 场景演出
+- `table_scene.HEAD_POS`（常量）— 庄家头部的基准位置 | keywords: head-position, table-scene, 头部位置, 场景演出
+- `table_scene.SHOULDERS`（常量）— 庄家两侧肩关节的基准位置 | keywords: shoulder-anchors, table-scene, 肩部锚点, 场景演出
+- `table_scene.HAND_REST`（常量）— 庄家双手平放桌面的默认位置 | keywords: hand-rest, table-scene, 平放双手, 场景演出
+- `table_scene.HAND_CUFFED`（常量）— 庄家被铐时双手靠拢的位置 | keywords: hand-cuffed, table-scene, 被铐双手, 场景演出
+- `table_scene.SLOT_COLS`（常量）— 道具格：每边 8 格，左右各 2×2 | keywords: slot-columns, table-scene, 道具列坐标, 场景演出
+- `table_scene.SLOT_ROWS`（常量）— 玩家和庄家道具格的纵向坐标 | keywords: slot-rows, table-scene, 道具行坐标, 场景演出
+- `table_scene.SLOT_FILL_ORDER`（常量）— 优先放置道具的格子顺序 | keywords: slot-fill-order, table-scene, 道具填格顺序, 场景演出
+- `table_scene.ITEM_SCALE`（常量）— 桌面道具模型的统一缩放倍率 | keywords: item-scale, table-scene, 道具缩放, 场景演出
+- `table_scene.SHELL_ROW_Z`（常量）— 装弹展示时子弹排列的纵向坐标 | keywords: shell-row, table-scene, 子弹展示排, 场景演出
+- `table_scene.GUN_SCALE`（常量）— 拳套枪模型的统一缩放倍率 | keywords: gun-scale, table-scene, 枪械缩放, 场景演出
+- `table_scene.GUN_DOCK_LIFT`（常量）— 枪在槽位正上方的抬升距离，供拿起和放回的竖直段使用。 | keywords: dock-lift, gun-clearance, 离槽高度, 取放净空
+- `table_scene.UPPER_ARM`（常量）— 庄家的手臂：上臂、前臂长度和肘部弯曲方向（和 art/blender/build_dealer.py 一致） | keywords: arm-length, elbow-pole, 手臂长度, 肘部方向
+- `table_scene.FOREARM`（常量）— 庄家前臂在解析手臂求解中的长度 | keywords: forearm-length, table-scene, 前臂长度, 场景演出
+- `table_scene.ELBOW_POLES`（常量）— 控制两侧肘部向下向外弯曲的方向 | keywords: elbow-poles, table-scene, 肘部方向, 场景演出
+- `table_scene.OPEN_WRIST`（常量）— 前臂接到手上的位置：张开的手、握拳的手（各自本地坐标） | keywords: open-wrist, table-scene, 张手腕点, 场景演出
+- `table_scene.FIST_WRIST`（常量）— 握拳爪子时前臂末端的局部坐标 | keywords: fist-wrist, table-scene, 握拳腕点, 场景演出
+- `table_scene.BUTT`（常量）— 拳套枪上的关键点（枪本地坐标）：托底板中心、手枪握把中心和轴向、前段枪管握持点 | keywords: gun-butt, grip-point, 枪托位置, 握把位置
+- `table_scene.PISTOL_GRIP`（常量）— 拳套枪手枪握把的局部握持点 | keywords: pistol-grip, table-scene, 手枪握把, 场景演出
+- `table_scene.PISTOL_GRIP_AXIS`（常量）— 拳套枪手枪握把的局部轴向 | keywords: grip-axis, table-scene, 握把轴向, 场景演出
+- `table_scene.BARREL_GRIP`（常量）— 拳套枪前段枪管的局部握持点 | keywords: barrel-grip, table-scene, 枪管握点, 场景演出
+- `table_scene.DEALER_GRIPS`（常量）— 庄家每个持枪姿势下两只手握哪里：[hands[0]（画面左边，庄家的右手）, hands[1]] | keywords: dealer-grips, table-scene, 庄家握点, 场景演出
+- `table_scene.TINY`（常量）— 缩放动画的终点；不能是 0，否则带碰撞体或灯光的节点求逆矩阵会报错 | keywords: minimum-scale, table-scene, 最小缩放, 场景演出
+- `table_scene.LAMP_POS`（常量）— 吊灯：灯罩中心和天花板上的挂点（吊灯绕挂点摆动） | keywords: lamp-position, lamp-pivot, 吊灯位置, 挂点
+- `table_scene.LAMP_PIVOT`（常量）— 吊灯摆动使用的天花板挂点 | keywords: lamp-anchor, table-scene, 吊灯挂点, 场景演出
+- `table_scene.LIGHT_CONE_SHADER`（常量）— 吊灯光锥着色器 | keywords: light-cone-shader, fake-volumetric, 光锥着色器, 体积光
+- `table_scene.WINDOW_LIGHT_POS`（常量）— 窗外照进来的日光（窗户在 art/blender/build_room.py 的 WINDOW_CENTER） | keywords: window-light, daylight, 窗户日光, 日光
+- `table_scene.FORM_STYLE`（常量）— 每局的庄家状态与开局动作说明。 | keywords: dealer-round-style, round-gesture, 庄家局名, 回合动作
+- `table_scene.TORSO_NODES`（常量）— 肩膀后仰时一起移动的身体和胸针节点。 | keywords: torso-nodes, brooch-node, 躯干节点, 胸针节点
+- `table_scene.WATCH_REST`（常量）— 第三局怀表在桌上的落点。 | keywords: watch-position, dealer-watch, 怀表落点, 庄家怀表
+- `table_scene.HIP_PIVOT`（常量）— 躯干前后仰的支点（髋部）：受击后仰、倒下前栽都绕它转，头、肩膀、身上的装扮跟着动 | keywords: hip-pivot, torso-lean, 躯干支点, 后仰
+- `table_tutorial.TableTutorial`（class_name）— 组织可操作的开枪和道具练习，管理台配朗读、提示与退出。 | keywords: table-tutorial, interactive-lesson, 桌面教学, 实操练习
+- `table_tutorial.LINES`（常量）— 字幕与朗读共用的文稿；每个键对应一段离线语音。 | keywords: tutorial-lines, voice-script, 教学文稿, 朗读字幕
+- `table_tutorial.TITLES`（常量）— 课堂编号对应计分板的短标题。 | keywords: lesson-titles, tutorial-chapters, 课堂标题, 教学章节
 
 ## 模块功能描述 (Module Description)
 
-- **材质替换**：`Props.model(path, overrides)` 实例化 `res://art/models/<path>.glb`，遍历所有网格面，按 glb 材质名取材质：`overrides` 优先（行刑人传入自己的 `skin` 受击变红、`pupil` 回合变色、`tentacle` 受击变红）；材质名 `tentacle` 用 `Props.tentacle_material()`（摆动着色器）；其余在 `MATERIALS` 里取（像素贴图 + 最近邻采样）。`slot`、`sigil`、`scrawl` 是半透明贴花。材质表里没有的名字会 `push_warning` 并保留 glb 原材质。
-- **节点约定**：`table_scene.gd` 按名字取模型节点——枪的 `Pump`/`BarrelFront`/`Sight`，行刑人的 `Head`/`HandL`/`HandR`/`ArmL`/`ArmR`；枪口 `Muzzle` 是 `Props.shotgun()` 加的 `Marker3D`。这些名字和原点由 `art/blender/build_*.py` 保证。
-- **皮肤顶点色**：`skin` 材质开启 `vertex_color_use_as_albedo`，行刑人头部的眼窝、额眼、口腔、缝线明暗来自 glb 顶点色；手、身体的顶点色是白色。
-- **场景效果**：吊灯是绕天花板挂点的阻尼单摆，开枪时 `fire()` 给它一下冲量，主光源和光锥跟着摆，影子会晃；光锥用 `shaders/light_cone.gdshader` 加色混合；浮尘是只在灯柱里生成的加色粒子；枪口火光是朝镜头的星形贴片 + 两张十字交叉的火焰贴片，硝烟是世界空间的一次性粒子；环境开了柔光（glow）。房间里有左后角冷色补光、后墙裂缝里一明一暗的绿光（`CRACK_LIGHT_POS`）、两组蜡烛各一盏闪烁的暖光（`CANDLE_LIGHTS`，和 `build_room.py` 里蜡烛的位置对齐）。
-- **行刑人握枪**：手臂是上臂 + 前臂两段，每帧用解析两段 IK（`_solve_arm`）从肩膀解到手腕，肘部朝 `ELBOW_POLES`（往下往外）弯。拿枪时（`gun_to` 进入 dealer_* 姿势）先 `_grab_gun`：张开的手伸到握把和护木上，换成握拳手 `GripL/R`；之后每帧按 `DEALER_GRIPS` 把握拳手贴在枪的握持点上（`_grip_transform`：杆的轴向对齐、手腕朝肩膀），所以枪移动、后坐、拉枪栓（左手跟着 Pump 节点）时手都跟着；换姿势时两只手在旧/新握持点之间用 `_grip_blend` 平滑过渡。画面左边那只手（行刑人的右手）握手枪握把，右边那只托护木，两臂不交叉。枪放回桌面后 `_release_gun` 松手收回。枪的姿势用 `_tucked(枪托位置, 瞄准点)` 定：端着时枪托夹在右胸前，瞄玩家时枪托顶在胸口正中，瞄自己时枪托搭在桌上、双手握前段把枪口拉到下巴底下。
-- **背景音乐**：标题和结算放 Bleak Terminal（阴冷氛围），对局放 Omen（工业节拍），`play_music` 交叉淡入淡出、循环播放。枪口对准之后到扣扳机前，`muffle_music(true)` 把音乐的低通截止频率扫到 450Hz、音量降 5dB，像隔着水听；开枪/空响后放开。玩家中弹黑屏时一直闷着，醒来时慢慢恢复。音乐走单独的 Music 总线，音效不受影响。
-- **回合倒计时**：玩家每回合 30 秒，只在等玩家操作（点道具、点枪、选开枪对象）时走，道具演出期间暂停；计分板最下面一行显示秒数和进度条，最后 10 秒变红闪烁、每秒滴答一声（最后 3 秒更响）。时间到 `_on_turn_timeout` 随机选自己或行刑人开一枪。装弹、行刑人的回合时这一行只显示文字。
-- **行刑人 AI**：先保命（烟、药），再想办法看清当前这一发（放大镜、手机）；知道是空包弹就反转或打自己，知道是实弹就上手铐、锯枪管、打玩家。只能赌时：实弹概率在 0.3~0.7 之间且有啤酒就先退一发；概率小于 0.5 且有反转器就先反转；概率 ≥ 0.5 打玩家；只有概率 ≤ 0.34（自己只剩 1 点生命时 ≤ 0.15）才打自己，其余一律打玩家，不再掷硬币。概率由 `GameState.live_probability` 算，已经算上对手用过的反转器（公开计数按子弹被翻之前的样子记，当前这一发被翻过就取 1 - p）。
-- **道具点击范围**：`_make_pickable` 用模型网格的包围盒（四周留 1 厘米）做点击盒，不再用统一的高盒子；否则近排的高盒子在屏幕上挡住远排道具的下半截，鼠标指着远排道具却选不中。
-- **界面**：开枪选项是居中的 VBox（两个等宽大按钮并排 + 下面居中的"放下枪"），底边固定在字幕上方。右上角记录框不滚动：每来一条新记录就从最旧的删起，直到内容放得下，最新一条总是完整可见。
-- **行刑人的三条命**：每一局是行刑人的一条命，一条命一个形态（`TableScene.FORM_NODES` / `FORM_STYLE`）：第一局「白面」——白瓷面具（画着黑眼线、泪痕、腮红和缝着线的笑）、高礼帽、怀表链；第二局「裂面」——面具碎得只剩半张，露出咧嘴尖牙，下巴的触手须垂下来，背后长出两根大触手，额头三只小眼睁开；第三局「深渊」——头顶骨刺和两根大骨角、脸上发光的绿血管、更长的触手须、背后六根像光环一样张开的触手、西装胸口裂开一道带牙的肉缝，里面一只发光的眼睛一直盯着玩家转（`_place_dealer_parts` 每帧让 `ChestEye` 朝向镜头）。形态部件是 `dealer.glb` 里的独立节点，`set_dealer_form` 只切显示；`_grow` 记录每个部件长出来的程度（变身时从 0 补间到 1）。
-- **倒下与变身**：行刑人一条命没了（`main._announce_death` → `dealer_die`）：触手一阵抽搐，上身绕髋部 `HIP_PIVOT` 往前栽、头垂下来、瞳孔熄灭。下一局开始前 `main._transform_dealer` → `transform_to(form)`：音乐压闷、吊灯闪几下灭掉、墙缝绿光涌出来；黑暗里面具碎成片（`_shatter_mask`，碎片落在桌上一直留到这盘结束）、礼帽飞走（`_drop_hat`），新部件一边抽搐一边从 0 长出来；然后灯亮、行刑人直起身红着眼睛嘶吼，画面按新形态的颜色闪一下。最后一局赢了以后 `dealer_final_death`：背后触手、长触手须、胸口之眼枯萎缩回去，血管熄灭。新开一盘 `reset_game` 回到第一形态。
-- **上身前后仰**：头、肩膀（IK 的起点 `_shoulders`）、`Body`、背后触手、胸口之眼都按 `_lean_transform()` 绕髋部转；手留在桌上，手臂 IK 自然跟着弯。受击时 `_lean` 先往后甩再弹性回正，倒下时往前栽。
-- **行刑人受击**（`main._dealer_hit_fx` + `table_scene.dealer_hit`）：顿帧（`_hit_stop` 把 `Engine.time_scale` 临时乘 0.05，按真实时间恢复，不覆盖测试的加速倍率）、淡淡的闪白、色差猛抖；头往后一甩、上身后仰、镜头视野一缩；皮肤和触手泛红、触手着色器 `thrash` 剧烈乱甩、瞳孔一亮、两只手在桌上一抽；头上喷出血滴和血雾（`FORM_STYLE` 的血色：白面暗红、裂面黑红、深渊发光的绿色体液），椅背和他面前的桌上溅血，头上留下伤口（白面时是面具上的黑洞，`_face_z` 按 `head_base` 同一公式算位置），这些都留到这条命结束；配上血肉闷响和这个形态的嘶叫（`shriek1..3`，一个比一个低沉）。锯短枪管的 2 点伤害反应更重。
-- **玩家受击**（`main._player_hit_fx`）：顿帧、白光、色差，`table_scene.player_hit` 让镜头往上一仰、歪向一边再慢慢晃回来，`BloodOverlay.splash` 把像素血糊在屏幕四周、血痕往下淌，耳鸣；黑屏那一下只听得见心跳。生命只剩最后一点时（且上限大于 1），`post.gdshader` 的 `hurt` 让画面四周随心跳泛红、颜色变淡。
-- **函数清单范围**：只收录带 `@keyword` 文档的函数（`props.gd`、`blood_overlay.gd` 全部，`table_scene.gd`、`main.gd`、`sfx.gd` 中新增或改动过的）；其余脚本的函数尚未建索引，按 R9 回退到源码搜索。
+- **轮盘规则**：装弹时公开实弹与空包弹的数量，顺序由规则层保存。实弹会触发出拳，空包弹只播放机械声，玩家对自己空响可继续操作。
+- **出拳**：`Props.punch_gun()` 加载独立的 `Body`、`Pump`、`Hatch`、`Glove` 和 `Spring`。拿枪、瞄准、空响和退弹时仓盖闭合，拳套与弹簧隐藏。实际出拳时盖先翻开，弹簧带拳套伸向目标，随后收回关盖。
+- **枪槽取放**：`GunDock` 按导入模型定位枪的静止姿势，鼠标悬停时独立槽边 `GunSlotRim` 发出暖色高亮。枪先直上离槽再进入手持姿势，回槽时从正上方降下；同时到来的取放请求依次执行。
+- **拳套升级卡**：`Items.BOOST` 沿用模型标识 `saw`。使用后计分板提示 `伤害×2`，枪的外观维持闭合。下一次扣扳机即消耗，实际出拳时拳套放大到 1.4 倍、扣两颗心，空响扣零。
+- **浣熊庄家**：马甲和胸针随上身后仰，前臂与握枪爪子由两段 IK 摆放。三局开场依次点头、挽袖与放下怀表。中普通拳后放回枪并扶正胸针，中重拳时椅子后滑再回到桌边，同时头顶冒星。
+- **画面**：三维和屏幕以 1280×720 渲染，三维开启 2 倍 MSAA，HUD 仍按 640×360 的逻辑坐标排版。道具用高清贴图与线性各向异性采样，环境继续使用原有的贴图与采样。窗光、暖色吊灯和灰绿地毯构成桌游室。受击时以星星、镜头晃动和击打声提示结果。
+- **音频**：标题与结算播放 Bleak Terminal，对局播放 Omen；瞄准停顿期间通过 Music 总线压低音乐，出拳或空响后恢复。
+- **教学关**：标题菜单独立进入开枪与博弈、道具练习。教学使用正式对局的规则和动画，等待玩家完成操作并关闭回合计时。字幕随台配语音切换，可重听、退出、继续下一篇或进入正式对局。
+- **触发方式**：桌面交互由节点树内的 Godot 信号连接，无外部注册入口。
+- **读卡测试**：从通用插件订阅连接状态与卡号，区分本机读卡服务和设备状态，游戏界面只显示卡号末四位。
+- **刷卡入场**：游戏启动时在后台打开同目录的读卡控件，等候时显示全屏封面和一行费用提示。显示币数取自 `application/config/joker_coin_cost`，默认用 `n` 占位。首次有效读卡或连续输入 `8888` 后打开标题菜单。设备异常时自动重试。
+
+- **索引覆盖**：函数清单覆盖全部命名函数和类，类型导出覆盖全部类与公开常量；关键词与源码文档逐字一致。Godot 场景信号只在本地节点树中连接，不注册到外部事件总线。
