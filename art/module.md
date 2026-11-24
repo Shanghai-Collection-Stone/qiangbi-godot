@@ -20,7 +20,9 @@ art · 美术资源与生产管线
 - `blender/build_room.py` — 日光桌游室、带内嵌枪槽的绒布桌与暖光吊灯 → `models/room.glb`、`models/table.glb`、`models/lamp.glb`。
 - `models/`、`textures/` — 运行时生成资产。 `source/` — 概念图、原始贴图和生成预览。
 - `music/` — CC0 背景音乐。
-- `roulette_cover.png` — Godot 渲染的全屏待机封面，使用正式对局的庄家、桌游室和道具。
+- `wait_screen.ogv` — 待机页循环视频（1280×720、24 帧/秒、10 秒、无音轨 Theora），由 `source/concepts/wait_screen/wait_screen_source.mp4`（Gemini 生成）原样转码；换视频时用 ffmpeg 转成无音轨 Theora 覆盖此文件。
+- `wait_screen.png` — 没有待机视频时显示的静态待机图（视频第一帧）。
+- `roulette_cover.png` — 旧版 Godot 渲染的待机封面，已由 `wait_screen` 取代，保留备用。
 - `tutorial_voice/` — 教学台配 MP3 与生成流程，索引见 `tutorial_voice/module.md`。
 
 ## 函数清单 (Function List)

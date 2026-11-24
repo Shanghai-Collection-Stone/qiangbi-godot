@@ -30,6 +30,7 @@ func _init() -> void:
 	test_inverter_flips_probability()
 	test_ai_avoids_bad_self_shots()
 	test_round_ends_at_zero_hp()
+	test_score_from_hp_kept()
 	test_item_block_reasons()
 	test_ai_self_play()
 	print("%d checks, %d failures" % [_checks, _failures])
@@ -248,6 +249,26 @@ func test_round_ends_at_zero_hp() -> void:
 	s.shoot(D, D)
 	check(s.round_over and s.round_winner == P, "player wins when dealer hits 0")
 	check(s.stats["rounds_won"] == 1, "round counted")
+
+
+## 验证得分按每局赢下时剩余心数占三局心数上限的比例计算，没打到的局记 0
+## @keyword-en test-score-from-hp-kept, run-tests
+## @keyword-cn 验证按剩余心数计分, 自动测试
+func test_score_from_hp_kept() -> void:
+	var s := make_state([true, true, true], 0)
+	check(s.score() == 0, "no score before any round")
+	s.shoot(D, D)
+	s.shoot(D, D)
+	check(s.round_over and s.round_winner == P, "first round won at full hp")
+	check(s.score() == roundi(100.0 * 2 / 12), "round one full hp = 2 of 12 hearts")
+	s.hp_kept.assign([2, 4, 6])
+	check(s.score() == 100, "every round at full hp scores 100")
+	s.hp_kept.assign([1, 0, 0])
+	check(s.score() == 8, "one heart kept rounds to 8")
+	var lost := make_state([true, true], 0)
+	lost.shoot(P, P)
+	lost.shoot(P, P)
+	check(lost.round_winner == D and lost.score() == 0, "lost round keeps no hearts")
 
 
 ## 验证阻止道具使用的提示

@@ -67,6 +67,10 @@ const SHELL_ROW_Z := 0.23
 ## @keyword-en gun-scale, table-scene
 ## @keyword-cn 枪械缩放, 场景演出
 const GUN_SCALE := 1.2
+## 道具格键号使用的像素字体
+## @keyword-en slot-key-font, terminal-keys
+## @keyword-cn 键号字体, 终端键位
+const SLOT_KEY_FONT := preload("res://fonts/fusion-pixel-12px-proportional-sc.woff2")
 ## 枪在槽位正上方的抬升距离，供拿起和放回的竖直段使用。
 ## @keyword-en dock-lift, gun-clearance
 ## @keyword-cn 离槽高度, 取放净空
@@ -172,6 +176,8 @@ var interactive := false:
 			_set_hover(null)
 var gun_pose := "rest"
 var camera: Camera3D
+## 当前画面比例下的基础垂直视角（度），受击时在它的基础上收缩
+var base_fov := 68.0
 var gun: Node3D
 var hands: Array[Node3D] = []
 var items := [[], []]
@@ -259,7 +265,7 @@ func _ready() -> void:
 	_build_dealer()
 	_build_gun()
 	camera = Camera3D.new()
-	camera.fov = 68.0
+	camera.fov = base_fov
 	camera.near = 0.03
 	add_child(camera)
 	camera.position = CAMERA_POS
@@ -319,7 +325,20 @@ func _process(delta: float) -> void:
 	if _cam_pitch != 0.0 or _cam_roll != 0.0:
 		camera.rotate_object_local(Vector3.RIGHT, _cam_pitch)
 		camera.rotate_object_local(Vector3.FORWARD, _cam_roll)
-	camera.fov = 68.0 - _fov_kick * 7.0
+	camera.fov = base_fov - _fov_kick * 7.0
+
+
+## 按画面宽高比设定垂直视角：16:9 时为 68°；比 16:9 更高的屏幕加大垂直视角，
+## 保持 16:9 下的左右范围（两侧道具格不被裁掉），更宽的屏幕沿用 68° 并多看到两侧。
+## @keyword-en fit-camera-aspect, fill-screen
+## @keyword-cn 镜头适配比例, 铺满屏幕
+func fit_aspect(aspect: float) -> void:
+	var design := 16.0 / 9.0
+	if aspect >= design or aspect <= 0.0:
+		base_fov = 68.0
+	else:
+		base_fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(34.0)) * design / aspect))
+	camera.fov = base_fov
 
 
 # ---------------------------------------------------------------- 搭建场景
@@ -381,6 +400,46 @@ func _build_table() -> void:
 	for side in 2:
 		for slot in GameState.MAX_ITEMS:
 			Props.part(self, slot_mesh, Props.material("slot"), slot_position(side, slot) + Vector3(0, 0.001, 0))
+	for slot in GameState.MAX_ITEMS:
+		_add_slot_key_label(slot)
+
+
+## 在玩家一侧道具格的近角印上对应的道具键编号（1–8）。
+## @keyword-en slot-key-label, terminal-keys
+## @keyword-cn 道具格键号, 终端键位
+func _add_slot_key_label(slot: int) -> void:
+	var label := Label3D.new()
+	label.text = str(slot + 1)
+	label.font = SLOT_KEY_FONT
+	label.font_size = 48
+	label.pixel_size = 0.0019
+	label.outline_size = 10
+	label.modulate = Color("fff1a6")
+	label.outline_modulate = Color(0.08, 0.13, 0.1, 0.9)
+	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	label.rotation.x = -PI / 2.0
+	label.position = slot_position(P, slot) + Vector3(-0.07, 0.003, 0.064)
+	add_child(label)
+
+
+## 玩家第 slot 格（0–7）上道具在道具列表里的下标；空格返回 -1。
+## @keyword-en slot-item-index, terminal-keys
+## @keyword-cn 格子道具下标, 终端键位
+func item_index_at(slot: int) -> int:
+	for i in items[P].size():
+		if items[P][i].get_meta("slot") == slot:
+			return i
+	return -1
+
+
+## 放大正在查看说明的玩家道具；index 为 -1 时恢复原大小。
+## @keyword-en focus-item, item-popup
+## @keyword-cn 聚焦道具, 道具弹窗
+func set_item_focus(index: int) -> void:
+	for i in items[P].size():
+		var model: Node3D = items[P][i]
+		if model != _hover:
+			model.scale = Vector3.ONE * ITEM_SCALE * (1.18 if i == index else 1.0)
 
 
 ## 吊灯挂在天花板的挂点上，灯、光锥和主光源一起摆动

@@ -30,10 +30,11 @@ tests · 规则与真实场景验证
 - `run_tests.test_inverter_flips_probability()` — 对手用了反转器（结果看不到），当前这一发的实弹概率要翻成 1 - p | keywords: test-inverter-flips-probability, run-tests, 验证反转器更新公开信息下的概率, 自动测试
 - `run_tests.test_ai_avoids_bad_self_shots()` — 庄家不会在不划算的时候打自己 | keywords: test-ai-avoids-bad-self-shots, run-tests, 验证庄家只在适合的概率下对自己开枪, 自动测试
 - `run_tests.test_round_ends_at_zero_hp()` — 验证生命归零结束本局 | keywords: test-round-ends-at-zero-hp, run-tests, 验证生命归零结束本局, 自动测试
+- `run_tests.test_score_from_hp_kept()` — 验证得分按每局赢下时剩余心数占三局心数上限的比例计算，没打到的局记 0 | keywords: test-score-from-hp-kept, run-tests, 验证按剩余心数计分, 自动测试
 - `run_tests.test_item_block_reasons()` — 验证阻止道具使用的提示 | keywords: test-item-block-reasons, run-tests, 验证阻止道具使用的提示, 自动测试
 - `run_tests.test_ai_self_play()` — 双方都用 AI 打完整局，确保不会卡死、不会出错 | keywords: test-ai-self-play, run-tests, 让 AI 多轮对战以检查规则能够收束, 自动测试
-- `ui_autoplay._initialize()` — 加载真实场景、携测试卡进入菜单并设置自动测试倍率 | keywords: initialize, ui-autoplay, 加载真实场景并设置自动测试倍率, 自动测试
-- `ui_autoplay._process(delta)` — 自动提交动作并检查对局达到结束条件 | keywords: process, ui-autoplay, 自动提交动作并检查对局达到结束条件, 自动测试
+- `ui_autoplay._initialize()` — 加载真实场景并设置自动测试倍率 | keywords: initialize, ui-autoplay, 加载真实场景并设置自动测试倍率, 自动测试
+- `ui_autoplay._process(delta)` — 按刷卡会话阶段推进：待机页刷测试卡、跳过教学、对局交给 AI、结算后回待机页并检查结束条件 | keywords: process, ui-autoplay, 自动提交动作并检查对局达到结束条件, 自动测试
 - `ui_autoplay._screenshot()` — 按用户指定目录保存可选的对局画面 | keywords: screenshot, ui-autoplay, 按用户指定目录保存可选的对局画面, 自动测试
 
 ## 关键词索引 (Keyword Index)
@@ -58,6 +59,7 @@ tests · 规则与真实场景验证
 | 验证反转器更新公开信息下的概率 | test-inverter-flips-probability |
 | 验证庄家只在适合的概率下对自己开枪 | test-ai-avoids-bad-self-shots |
 | 验证生命归零结束本局 | test-round-ends-at-zero-hp |
+| 验证按剩余心数计分 | test-score-from-hp-kept |
 | 验证阻止道具使用的提示 | test-item-block-reasons |
 | 让 AI 多轮对战以检查规则能够收束 | test-ai-self-play |
 | 完整自动对局的最低盘数 | min-games |
@@ -78,4 +80,4 @@ tests · 规则与真实场景验证
 
 ## 模块功能描述 (Module Description)
 
-规则使用 `godot --headless --path . -s tests/run_tests.gd`。场景使用 `godot --path . -s tests/ui_autoplay.gd`。
+规则使用 `godot --headless --path . -s tests/run_tests.gd`。场景使用 `godot --path . -s tests/ui_autoplay.gd`，每盘用测试构建的键盘测试卡入场（不连后台、不扣费）并跳过教学。

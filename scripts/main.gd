@@ -66,8 +66,29 @@ const WORLD_RENDER_SCALE := 2.0
 const FALLBACK_FONTS := [
 	"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", "sans-serif",
 ]
+## 刷卡后选择是否玩教学关的等待时间（秒），超时不扣费、回到待机页
+## @keyword-en confirm-seconds, card-session
+## @keyword-cn 教学选择时限, 刷卡会话
+const CONFIRM_SECONDS := 30.0
+## 结算画面停留时间（秒），之后自动回到待机页
+## @keyword-en result-seconds, card-session
+## @keyword-cn 结算停留时间, 刷卡会话
+const RESULT_SECONDS := 15.0
+## 对局心跳间隔（秒），防止长局被后台判为闲置超时
+## @keyword-en heartbeat-seconds, card-session
+## @keyword-cn 心跳间隔, 刷卡会话
+const HEARTBEAT_SECONDS := 60.0
+## 道具说明弹窗打开期间的时间流速倍率
+## @keyword-en popup-time-scale, item-popup
+## @keyword-cn 弹窗时间流速, 道具弹窗
+const POPUP_TIME_SCALE := 0.25
 
 var state: GameState
+## 刷卡会话阶段：gate 待机、checking 预检中、confirm 选教学、starting 起局中、
+## tutorial 教学、game 对局、result 结算
+var phase := "gate"
+var terminal: TerminalClient
+var item_popup: ItemPopup
 var ai_rng := RandomNumberGenerator.new()
 var accepting_input := false
 var _aiming := false
@@ -97,31 +118,57 @@ var menu_box: VBoxContainer
 var tutorial: TableTutorial
 var _card_reader: Node
 var _card_gate: CardGate
-var _admitted := false
-var _card_status: Label
-var _card_result := ""
+var _device_id := ""
+var _run_id := ""
+var _test_card := false
+var _heartbeat: Timer
+var _phase_timer: Timer
+var _gate_polls := 0
+var _aim_target := D
+var _aim_ready := false
+var _aim_buttons := {}
+var _slowed := false
+var _time_scale_before_popup := 1.0
+var _banner_band: ColorRect
 
 
-## 启动读卡控件，初始化场景与音效并显示刷卡入场页。
+## 启动读卡控件和终端接口，初始化场景与音效并显示待机页。
 ## @keyword-en main-ready, main
 ## @keyword-cn 主场景初始化, 游戏流程
 func _ready() -> void:
-	_card_reader = get_node_or_null("/root/ChedunCardReader")
-	if _card_reader:
-		_card_reader.start_local()
-		_card_reader.connect("status_changed", _refresh_card_test)
-		_card_reader.connect("card_read", _on_card_read)
+	terminal = TerminalClient.new()
+	add_child(terminal)
 	_build_ui()
+	get_viewport().size_changed.connect(_fit_to_viewport)
+	_fit_to_viewport()
 	overlay.hide()
 	_card_gate = CardGate.new()
-	_card_gate.keyboard_card_read.connect(_on_card_read.bind({"event": "card_read", "source": "keyboard"}))
+	_card_gate.keyboard_card_read.connect(_on_keyboard_card)
 	add_child(_card_gate)
+	terminal.info_changed.connect(_refresh_gate)
+	_card_reader = get_node_or_null("/root/ChedunDevice")
 	if _card_reader:
-		var retry := Timer.new()
-		retry.wait_time = 12.0
-		retry.autostart = true
-		retry.timeout.connect(_retry_waiting_reader)
-		_card_gate.add_child(retry)
+		_card_reader.connect("status_changed", _refresh_gate.unbind(2))
+		_card_reader.connect("card_read", _on_card_read)
+		_card_reader.start()
+	var poll := Timer.new()
+	poll.wait_time = 12.0
+	poll.autostart = true
+	poll.ignore_time_scale = true
+	poll.timeout.connect(_poll_waiting)
+	add_child(poll)
+	_heartbeat = Timer.new()
+	_heartbeat.wait_time = HEARTBEAT_SECONDS
+	_heartbeat.ignore_time_scale = true
+	_heartbeat.timeout.connect(_send_heartbeat)
+	add_child(_heartbeat)
+	_phase_timer = Timer.new()
+	_phase_timer.one_shot = true
+	_phase_timer.ignore_time_scale = true
+	_phase_timer.timeout.connect(_on_phase_timeout)
+	add_child(_phase_timer)
+	terminal.refresh()
+	_refresh_gate()
 	sfx.play_music("menu")
 
 
@@ -222,7 +269,8 @@ func _build_ui() -> void:
 	subtitle.size = Vector2(600, 48)
 	add_child(subtitle)
 
-	# 开枪选项：两个大按钮等宽并排、"放下枪"居中在下面，整组水平居中，底边贴在字幕上方
+	# 开枪选项：两个大按钮等宽并排、"放下枪"居中在下面，整组水平居中，底边贴在字幕上方。
+	# 左边对自己、右边对庄家，和持枪时左半边（1–4）、右半边（5–8）道具键的选目标方式一致。
 	aim_box = VBoxContainer.new()
 	aim_box.mouse_filter = MOUSE_FILTER_IGNORE
 	aim_box.visible = false
@@ -232,9 +280,9 @@ func _build_ui() -> void:
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 8)
 	aim_box.add_child(row)
-	_aim_button(row, "朝庄家出拳", 24, Vector2(176, 0), _on_aim.bind(D))
-	_aim_button(row, "朝自己出拳", 24, Vector2(176, 0), _on_aim.bind(P))
-	_aim_button(aim_box, "放下枪", 12, Vector2(96, 0), _on_aim_cancel).size_flags_horizontal = SIZE_SHRINK_CENTER
+	_aim_buttons[P] = _aim_button(row, "朝自己出拳 [1-4]", 20, Vector2(176, 0), _on_aim.bind(P))
+	_aim_buttons[D] = _aim_button(row, "朝庄家出拳 [5-8]", 20, Vector2(176, 0), _on_aim.bind(D))
+	_aim_button(aim_box, "放下枪 [放枪键]", 12, Vector2(96, 0), _on_aim_cancel).size_flags_horizontal = SIZE_SHRINK_CENTER
 	aim_box.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM, PRESET_MODE_MINSIZE)
 	aim_box.grow_horizontal = GROW_DIRECTION_BOTH
 	aim_box.grow_vertical = GROW_DIRECTION_BEGIN
@@ -246,16 +294,24 @@ func _build_ui() -> void:
 	banner.mouse_filter = MOUSE_FILTER_IGNORE
 	banner.visible = false
 	add_child(banner)
-	var band := ColorRect.new()
-	band.color = PANEL_BG
-	band.position = Vector2(0, 140)
-	band.size = Vector2(640, 72)
-	band.mouse_filter = MOUSE_FILTER_IGNORE
-	banner.add_child(band)
+	_banner_band = ColorRect.new()
+	_banner_band.color = PANEL_BG
+	_banner_band.position = Vector2(0, 140)
+	_banner_band.size = Vector2(640, 72)
+	_banner_band.mouse_filter = MOUSE_FILTER_IGNORE
+	banner.add_child(_banner_band)
 	banner_title = _label(Vector2(0, 150), 24, ACCENT, 640, banner)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_sub = _label(Vector2(0, 184), 12, TEXT, 640, banner)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	item_popup = ItemPopup.new()
+	add_child(item_popup)
+	item_popup.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE)
+	item_popup.grow_horizontal = GROW_DIRECTION_BOTH
+	# 放在计分板和记录框下方，不挡桌面两侧的道具格
+	item_popup.offset_top += 100
+	item_popup.offset_bottom += 100
 
 	overlay = ColorRect.new()
 	overlay.set_anchors_preset(PRESET_FULL_RECT)
@@ -271,6 +327,25 @@ func _build_ui() -> void:
 	tutorial = TableTutorial.new()
 	add_child(tutorial)
 	tutorial.build(self)
+
+
+## 按窗口实际比例铺满屏幕：逻辑尺寸随视口扩展（不拉伸画面），贴边的记录框、教学侧栏、
+## 底部字幕和局名横幅跟着重新定位，三维镜头按新比例调整视角。
+## @keyword-en fit-to-viewport, fill-screen
+## @keyword-cn 适配窗口, 铺满屏幕
+func _fit_to_viewport() -> void:
+	size = get_viewport_rect().size / scale.x
+	log_panel.position.x = size.x - log_panel.size.x - 8.0
+	tutorial.position.x = size.x - 222.0
+	hover_label.position = Vector2((size.x - 600.0) / 2.0, size.y - 76.0)
+	subtitle.position = Vector2((size.x - 600.0) / 2.0, size.y - 56.0)
+	_banner_band.position.y = size.y / 2.0 - 40.0
+	_banner_band.size.x = size.x
+	banner_title.position = Vector2(0, _banner_band.position.y + 10.0)
+	banner_title.size.x = size.x
+	banner_sub.position = Vector2(0, _banner_band.position.y + 44.0)
+	banner_sub.size.x = size.x
+	scene.fit_aspect(size.aspect())
 
 
 ## 将三维视口的尺寸同步为逻辑界面的两倍，保留容器坐标转换。
@@ -387,89 +462,166 @@ func _show_menu(title: String, body: String, buttons: Array, title_size := 48,
 	overlay.visible = true
 
 
-## 显示标题和开始、教学、规则、读卡及退出按钮。
-## @keyword-en show-title, main
-## @keyword-cn 显示标题, 游戏流程
-func _show_title() -> void:
-	if not _admitted:
+## 待机页刷新：显示开局费用，并把运维端或读卡器的问题写在右下角给工作人员看。
+## @keyword-en refresh-gate, admission-recovery
+## @keyword-cn 刷新待机页, 入场恢复
+func _refresh_gate() -> void:
+	if not is_instance_valid(_card_gate):
 		return
-	_show_menu("拳套轮盘", "和浣熊庄家过三局。\n下一发是出拳，还是空响？", [
-		["开始游戏", _start_game],
-		["教学关", _show_tutorial_menu],
-		["游戏规则", _show_rules],
-		["读卡测试", _show_card_test],
-		["退出", get_tree().quit],
-	])
-
-
-## 等待刷卡时在后台重新连接故障控件或重新查找设备。
-## @keyword-en retry-waiting-reader, admission-recovery
-## @keyword-cn 等待页重试, 入场恢复
-func _retry_waiting_reader() -> void:
-	if not _admitted and (_card_reader.local_status == "unavailable" or not _card_reader.local_error.is_empty()):
-		_card_reader.retry_local()
-
-
-## 展示通用读卡插件的连接和刷卡状态。
-## @keyword-en card-test-menu, reader-integration
-## @keyword-cn 读卡测试, 读卡接入
-func _show_card_test() -> void:
-	_card_result = "请刷卡。"
-	_show_menu("读卡测试", "连接读卡器", [["返回标题", _show_title]], 30)
-	_card_status = menu_box.get_child(1) as Label
-	_refresh_card_test()
-
-
-## 更新读卡测试正文，区分启动件连接和物理读卡器状态。
-## @keyword-en refresh-card-test, reader-connection
-## @keyword-cn 刷新读卡测试, 读卡连接
-func _refresh_card_test() -> void:
-	if not is_instance_valid(_card_status) or not _card_status.is_inside_tree():
-		return
+	_card_gate.set_cost(terminal.start_cost)
+	var problems := PackedStringArray()
+	if not terminal.error.is_empty():
+		problems.append(terminal.error)
 	if _card_reader == null:
-		_card_status.text = "读卡插件未启用。"
-	elif not _card_reader.local_error.is_empty():
-		_card_status.text = _card_reader.local_error
-	elif not _card_reader.get("connected"):
-		_card_status.text = "正在连接本机读卡服务。"
-	elif not (_card_reader.get("reader_ready") or _card_reader.local_status == "ready"):
-		_card_status.text = "已连接启动件，等待读卡器就绪。\n可以在启动件里重新查找读卡器。"
-	else:
-		_card_status.text = "读卡器已就绪。\n" + _card_result
+		problems.append("读卡插件未启用。")
+	elif _card_reader.reader_status != "ready":
+		problems.append(_card_reader.reader_error if not _card_reader.reader_error.is_empty() else "读卡器准备中。")
+	_card_gate.set_status("　".join(problems))
 
 
-## 首次有效刷卡后进入标题菜单，测试页只显示卡号末四位。
-## @keyword-en card-received, masked-card
-## @keyword-cn 收到卡号, 卡号遮罩
-func _on_card_read(uid: String, _event: Dictionary) -> void:
-	if uid.strip_edges().is_empty():
+## 待机时定期重试：读卡器离线或故障时重新连接，运维端出错时立即、平时每分钟刷新开局费用。
+## @keyword-en poll-waiting, admission-recovery
+## @keyword-cn 待机轮询, 入场恢复
+func _poll_waiting() -> void:
+	if phase != "gate":
 		return
-	if not _admitted:
-		_admitted = true
-		if is_instance_valid(_card_gate):
-			_card_gate.hide()
-			_card_gate.queue_free()
-			_card_gate = null
-		_show_title()
-	_card_result = "刷卡成功 · 尾号 %s" % uid.right(4) if uid.length() > 4 else "刷卡成功"
-	_refresh_card_test()
+	if _card_reader and _card_reader.reader_status in ["offline", "error"]:
+		_card_reader.retry()
+	_gate_polls += 1
+	if not terminal.error.is_empty() or _gate_polls % 5 == 0:
+		terminal.refresh()
 
 
-## 提供开枪与博弈、道具练习的独立入口。
-## @keyword-en tutorial-menu, chapter-selection
-## @keyword-cn 教学菜单, 章节选择
-func _show_tutorial_menu() -> void:
-	_show_menu("教学关", "浣熊庄家会陪你在桌上练习。\n两篇都可以单独进入。", [
-		["开枪与博弈", _start_tutorial.bind(1)],
-		["道具练习", _start_tutorial.bind(2)],
-		["返回标题", _show_title],
-	], 30)
+## 待机页键盘打出的卡号：配置的键盘卡号和真实手环一样走预检、起局；离线测试卡不连后台。
+## @keyword-en keyboard-card, card-received
+## @keyword-cn 键盘卡号, 收到卡号
+func _on_keyboard_card(uid: String, offline: bool) -> void:
+	_on_card_read(uid, {"event": "card_read", "source": "keyboard_test" if offline else "keyboard"})
 
 
-## 进入练习桌，收尾时释放场景状态并提供下一篇或正式对局。
+## 待机页收到手环：先做开局预检，能玩就进入教学选择，不能玩就在待机页说明原因。
+## 测试构建里的离线测试卡（source 为 keyboard_test）不连接后台、不扣费。
+## @keyword-en card-received, run-precheck
+## @keyword-cn 收到卡号, 开局预检
+func _on_card_read(uid: String, event: Dictionary) -> void:
+	uid = uid.strip_edges()
+	if uid.is_empty() or phase != "gate":
+		return
+	var test_card: bool = event.get("source") == "keyboard_test"
+	if test_card and not OS.is_debug_build():
+		return
+	_device_id = uid
+	_test_card = test_card
+	if _test_card:
+		_show_confirm({})
+		return
+	phase = "checking"
+	sfx.play("item", -6.0)
+	_card_gate.show_notice("正在读取手环……", false, 30.0)
+	var reply := await terminal.precheck(uid)
+	if phase != "checking":
+		return
+	if not reply["ok"]:
+		sfx.play("deny")
+		_card_gate.show_notice(TerminalClient.describe(reply), true, 6.0)
+		_device_id = ""
+		phase = "gate"
+		return
+	_show_confirm(reply["data"] if reply["data"] is Dictionary else {})
+
+
+## 预检通过后显示玩家、余额和本局费用，询问是否先玩教学关；开枪键玩、放枪键跳过，超时回到待机页。
+## @keyword-en confirm-tutorial, card-session
+## @keyword-cn 教学选择, 刷卡会话
+func _show_confirm(data: Dictionary) -> void:
+	phase = "confirm"
+	_card_gate.hide()
+	var user: Variant = data.get("user")
+	var nickname: Variant = user.get("nickname") if user is Dictionary else null
+	var lines := PackedStringArray(["欢迎，%s" % (nickname if nickname is String and not nickname.is_empty() else "玩家")])
+	if _test_card:
+		lines.append("测试卡：不连接后台，不扣小丑币。")
+	else:
+		lines.append("余额 %s 小丑币　本局扣 %d 小丑币" % [
+			TerminalClient.coins_text(data.get("balance")), TerminalClient.sum_coins(data.get("deductions"))])
+	lines.append("\n要先玩教学关吗？\n按开枪键：玩教学关　　按放枪键：跳过，直接开局")
+	_show_menu("熊罗斯转盘", "\n".join(lines), [
+		["玩教学关（开枪键）", _confirm.bind(true)],
+		["直接开局（放枪键）", _confirm.bind(false)],
+	], 36)
+	_phase_timer.start(CONFIRM_SECONDS)
+
+
+## 玩家做出选择后起局扣费并开始心跳，再按选择进入教学关或直接开局。
+## @keyword-en confirm-start, run-start
+## @keyword-cn 确认开局, 起局
+func _confirm(with_tutorial: bool) -> void:
+	if phase != "confirm":
+		return
+	_phase_timer.stop()
+	phase = "starting"
+	if not _test_card:
+		_show_menu("正在开局", "正在扣除小丑币……", [], 30)
+		var reply := await terminal.start_run(_device_id)
+		if not reply["ok"] or not reply["data"] is Dictionary:
+			sfx.play("deny")
+			_show_menu("没能开局", TerminalClient.describe(reply), [], 30)
+			await get_tree().create_timer(4.0, true, false, true).timeout
+			_return_to_gate()
+			return
+		_run_id = str(reply["data"].get("runId", ""))
+		_heartbeat.start()
+	overlay.hide()
+	if with_tutorial:
+		phase = "tutorial"
+		if await _start_tutorial(1):
+			await _start_tutorial(2)
+	phase = "game"
+	_start_game()
+
+
+## 教学选择或结算画面停留超时后回到待机页。
+## @keyword-en phase-timeout, card-session
+## @keyword-cn 阶段超时, 刷卡会话
+func _on_phase_timeout() -> void:
+	if phase == "confirm" or phase == "result":
+		_return_to_gate()
+
+
+## 对局进行中定时向后台续期。
+## @keyword-en send-heartbeat, run-heartbeat
+## @keyword-cn 发送心跳, 心跳续期
+func _send_heartbeat() -> void:
+	if not _run_id.is_empty():
+		terminal.heartbeat(_run_id)
+
+
+## 结束本次刷卡会话：收起菜单和桌面，回到待机页并刷新开局费用。
+## @keyword-en return-to-gate, card-session
+## @keyword-cn 回到待机页, 刷卡会话
+func _return_to_gate() -> void:
+	_phase_timer.stop()
+	_heartbeat.stop()
+	phase = "gate"
+	_device_id = ""
+	_run_id = ""
+	_test_card = false
+	overlay.hide()
+	crt.hide()
+	log_panel.hide()
+	_say("")
+	scene.reset_round()
+	scene.reset_game()
+	_card_gate.show()
+	_refresh_gate()
+	terminal.refresh()
+	sfx.play_music("menu")
+
+
+## 进入练习桌并运行一篇教学，收尾时释放场景状态；返回 false 表示玩家跳过了教学。
 ## @keyword-en start-tutorial, lesson-lifecycle
 ## @keyword-cn 开始教学, 课堂收尾
-func _start_tutorial(chapter: int) -> void:
+func _start_tutorial(chapter: int) -> bool:
 	_turn_timing = false
 	_set_player_input(false)
 	state = GameState.new()
@@ -494,37 +646,7 @@ func _start_tutorial(chapter: int) -> void:
 	post.set_shader_parameter("hurt", 0.0)
 	stars.clear()
 	sfx.muffle_music(false, 0.2)
-	sfx.play_music("menu", 0.8)
-	if not finished:
-		_show_tutorial_menu()
-	elif chapter == 1:
-		_show_menu("开枪篇完成", "你练过拿枪、选目标，以及按剩弹数量做决定。", [
-			["继续到道具练习", _start_tutorial.bind(2)],
-			["返回教学菜单", _show_tutorial_menu],
-		], 30)
-	else:
-		_show_menu("道具篇完成", "八件道具都练过了。可以开始正式对局。", [
-			["开始游戏", _start_game],
-			["返回教学菜单", _show_tutorial_menu],
-		], 30)
-
-
-## 显示回合规则、道具说明和返回按钮
-## @keyword-en show-rules, main
-## @keyword-cn 显示规则, 游戏流程
-func _show_rules() -> void:
-	var text := "".join(PackedStringArray([
-		"· 装弹时公布实弹和空包弹的数量，然后随机装进枪里。\n",
-		"· 你的回合：先点道具使用（可以用多个），再点拳套枪开枪。\n",
-		"· 打自己：空包弹 → 继续行动；实弹 → 受伤，回合结束。\n",
-		"· 打庄家：无论结果如何，回合都交给对方。\n",
-		"· 子弹打完重新装弹、发道具，每次装弹后你先手。\n",
-		"· 你每回合有 30 秒，时间到枪会随机对着你或庄家走火。\n",
-		"· 共三局，生命和道具逐局增加。生命归零就输掉本局。\n\n",
-	]))
-	for id in Items.ALL:
-		text += "%s：%s\n" % [Items.display_name(id), Items.description(id)]
-	_show_menu("规则", text, [["返回", _show_title]], 24, HORIZONTAL_ALIGNMENT_LEFT)
+	return finished
 
 
 ## 开始一局：换成对局音乐，开始流程
@@ -536,28 +658,56 @@ func _start_game() -> void:
 	_run_game()
 
 
-## 一局结束：结算界面，音乐恢复并换回标题曲
+## 一盘结束：显示战绩与得分，向后台终局上报分数，展示奖励和余额后等待返回待机页
 ## @keyword-cn 游戏结束, 结算界面
 ## @keyword-en game-over, result-screen
 func _game_over(win: bool) -> void:
 	_set_player_input(false)
+	phase = "result"
 	post.set_shader_parameter("hurt", 0.0)
 	crt.visible = false
 	log_panel.visible = false
 	hover_label.text = ""
 	var s := state.stats
-	var summary := "开枪 %d 次 · 道具 %d 次 · 造成伤害 %d · 承受伤害 %d\n赢下 %d / %d 局" % [
+	var score := state.score()
+	var summary := "开枪 %d 次 · 道具 %d 次 · 造成伤害 %d · 承受伤害 %d\n赢下 %d / %d 局　得分 %d / 100" % [
 		s["shots"], s["items_used"], s["damage_dealt"], s["damage_taken"],
-		s["rounds_won"], GameState.ROUNDS.size()]
-	var buttons := [["再来一局", _start_game], ["返回标题", _show_title]]
+		s["rounds_won"], GameState.ROUNDS.size(), score]
+	var title := "你赢了" if win else "本轮落败"
+	var line := "庄家把拳套枪推到一边，向你点头。" if win else "庄家将拳套枪摆回桌面。"
 	sfx.muffle_music(false, 0.3)
 	sfx.play_music("menu", 2.0)
-	if win:
-		sfx.play("win")
-		_show_menu("你赢了", "庄家把拳套枪推到一边，向你点头。\n\n" + summary + "\n", buttons)
-	else:
-		sfx.play("lose")
-		_show_menu("本轮落败", "庄家将拳套枪摆回桌面，示意可以再来一局。\n\n" + summary + "\n", buttons)
+	sfx.play("win" if win else "lose")
+	var settle := "测试卡不结算。"
+	if not _run_id.is_empty():
+		_heartbeat.stop()
+		_show_menu(title, "%s\n\n%s\n\n正在结算……" % [line, summary], [], 48)
+		var run_id := _run_id
+		_run_id = ""
+		settle = _settlement_text(await terminal.end_run(run_id, score))
+		if phase != "result":
+			return
+	_show_menu(title, "%s\n\n%s\n\n%s" % [line, summary, settle], [["返回（开枪键）", _return_to_gate]], 48)
+	_phase_timer.start(RESULT_SECONDS)
+
+
+## 把终局接口的回复写成玩家能看懂的奖励与余额说明。
+## @keyword-en settlement-text, run-end
+## @keyword-cn 结算说明, 终局
+func _settlement_text(reply: Dictionary) -> String:
+	if not reply["ok"] or not reply["data"] is Dictionary:
+		return "结算失败：%s\n请联系工作人员。" % TerminalClient.describe(reply)
+	var data: Dictionary = reply["data"]
+	var lines := PackedStringArray()
+	var grants: Variant = data.get("grants")
+	if grants is Array:
+		for grant: Variant in grants:
+			if grant is Dictionary and int(grant.get("amount", 0)) > 0:
+				lines.append("%s +%d 小丑币" % [str(grant.get("title", "奖励")), int(grant["amount"])])
+	if lines.is_empty():
+		lines.append("这局没有获得小丑币奖励。")
+	lines.append("当前余额 %s 小丑币" % TerminalClient.coins_text(data.get("balance")))
+	return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- 游戏流程
@@ -657,7 +807,7 @@ func _do_load() -> void:
 ## @keyword-cn 玩家回合, 回合计时
 ## @keyword-en player-turn, turn-timer
 func _player_turn() -> void:
-	_say("你的回合。点道具使用，或点击桌面枪槽。")
+	_say("你的回合。按 1-8 号键查看道具（再按一次使用），按开枪键拿枪。")
 	_turn_left = TURN_SECONDS
 	_turn_timing = true
 	while true:
@@ -709,7 +859,9 @@ func _dealer_turn() -> void:
 func _set_player_input(on: bool) -> void:
 	accepting_input = on
 	if not on:
+		_close_item_popup()
 		_aiming = false
+		_aim_ready = false
 		aim_box.visible = false
 	scene.interactive = on and not _aiming
 
@@ -719,25 +871,44 @@ func _set_player_input(on: bool) -> void:
 ## @keyword-cn 点击道具, 游戏流程
 func _on_item_clicked(index: int) -> void:
 	if accepting_input and not _aiming:
+		_close_item_popup()
 		player_action.emit({"type": "item", "index": index})
 
 
-## 从桌面枪槽拿起拳套枪，再显示开枪目标选项。
+## 从桌面枪槽拿起拳套枪，枪口默认对着庄家，再显示开枪目标选项。
 ## @keyword-en gun-clicked, main
 ## @keyword-cn 点击枪械, 游戏流程
 func _on_gun_clicked() -> void:
 	if not accepting_input or _aiming:
 		return
 	if tutorial.active and not tutorial.gun_allowed:
-		_say("这一步请先点击桌上的道具。")
+		_say("这一步请先用桌上的道具：按它所在格子的数字键。")
 		return
+	_close_item_popup()
 	_aiming = true
+	_aim_ready = false
 	scene.interactive = false
 	sfx.play("rack", -8.0)
-	_say("朝谁出拳？")
+	_set_aim_target(D)
 	await scene.gun_to("player_hold", 0.4)
 	if _aiming:
+		_aim_ready = true
 		aim_box.visible = true
+
+
+## 持枪时切换枪口目标并高亮对应按钮，提示开枪键出拳。
+## @keyword-en set-aim-target, terminal-keys
+## @keyword-cn 切换瞄准目标, 终端键位
+func _set_aim_target(target: int) -> void:
+	_aim_target = target
+	for side: int in _aim_buttons:
+		var button: Button = _aim_buttons[side]
+		if side == target:
+			button.add_theme_stylebox_override("normal", _box(Color("8a5a2b"), Color("fff1a6")))
+		else:
+			button.remove_theme_stylebox_override("normal")
+	_say("枪口对准%s。按开枪键出拳；1-4 号键对准自己，5-8 号键对准庄家，放枪键放下。" % (
+		"自己" if target == P else "庄家"))
 
 
 ## 提交向指定目标开枪的玩家动作
@@ -757,9 +928,123 @@ func _on_aim_cancel() -> void:
 		return
 	aim_box.visible = false
 	_aiming = false
+	_aim_ready = false
 	_say("你把枪放回了槽里。")
 	await scene.gun_to("rest", 0.35)
 	scene.interactive = accepting_input
+
+
+# ---------------------------------------------------------------- 终端按键
+
+## 终端按键分发：道具键 1–8、开枪键、放枪键，按当前阶段转成对应操作；
+## 系统保留的组合键（如 Alt+F4）不占用。
+## @keyword-en terminal-input, terminal-keys
+## @keyword-cn 终端输入, 终端键位
+func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.is_action_pressed("terminal_shoot"):
+		_on_shoot_key()
+	elif event.is_action_pressed("terminal_holster"):
+		_on_holster_key()
+	else:
+		var slot := -1
+		for i in GameState.MAX_ITEMS:
+			if event.is_action_pressed("terminal_item_%d" % (i + 1)):
+				slot = i
+		if slot == -1:
+			return
+		_on_item_key(slot)
+	get_viewport().set_input_as_handled()
+
+
+## 开枪键：教学选择时选「玩教学」，结算时返回待机页；对局中第一次按拿枪，持枪后再按出拳；
+## 教学停在结果页时继续下一步。
+## @keyword-en shoot-key, terminal-keys
+## @keyword-cn 开枪键, 终端键位
+func _on_shoot_key() -> void:
+	match phase:
+		"confirm":
+			_confirm(true)
+		"result":
+			_return_to_gate()
+		"tutorial", "game":
+			if tutorial.waiting_next:
+				tutorial._advance()
+			elif not accepting_input:
+				return
+			elif _aiming:
+				if _aim_ready:
+					_on_aim(_aim_target)
+			else:
+				_on_gun_clicked()
+
+
+## 放枪键：教学选择时跳过教学直接开局；对局中收起道具弹窗或放下枪；教学停在结果页时跳过剩余教学。
+## @keyword-en holster-key, terminal-keys
+## @keyword-cn 放枪键, 终端键位
+func _on_holster_key() -> void:
+	match phase:
+		"confirm":
+			_confirm(false)
+		"tutorial", "game":
+			if tutorial.waiting_next:
+				tutorial._request_exit()
+			elif item_popup.visible:
+				_close_item_popup()
+			elif _aiming and _aim_ready:
+				_on_aim_cancel()
+
+
+## 道具键：持枪时左半边（1–4）对准自己、右半边（5–8）对准庄家；
+## 未持枪时第一次按弹出该格道具说明，再按同一个键使用，按别的格子换成那件道具。
+## @keyword-en item-key, terminal-keys
+## @keyword-cn 道具键, 终端键位
+func _on_item_key(slot: int) -> void:
+	if phase not in ["tutorial", "game"] or not accepting_input:
+		return
+	if _aiming:
+		if _aim_ready:
+			sfx.play("item", -12.0)
+			_set_aim_target(P if slot < GameState.MAX_ITEMS / 2 else D)
+		return
+	var index := scene.item_index_at(slot)
+	if index == -1:
+		_close_item_popup()
+		sfx.play("deny", -8.0)
+		_say("第 %d 格没有道具。" % (slot + 1))
+		return
+	if item_popup.visible and item_popup.slot == slot:
+		_on_item_clicked(index)
+		return
+	_open_item_popup(slot, index)
+
+
+## 弹出道具说明并放大桌上的那件道具；弹窗期间时间放慢，回合倒计时也随之变慢。
+## @keyword-en open-item-popup, popup-time-scale
+## @keyword-cn 打开道具弹窗, 弹窗时间流速
+func _open_item_popup(slot: int, index: int) -> void:
+	var id: String = state.items[P][index]
+	item_popup.open(slot, id, state.item_block_reason(P, index))
+	scene.set_item_focus(index)
+	sfx.play("item", -10.0)
+	if not _slowed:
+		_slowed = true
+		_time_scale_before_popup = Engine.time_scale
+		Engine.time_scale = _time_scale_before_popup * POPUP_TIME_SCALE
+
+
+## 收起道具说明，恢复道具大小和原来的时间流速。
+## @keyword-en close-item-popup, popup-time-scale
+## @keyword-cn 收起道具弹窗, 弹窗时间流速
+func _close_item_popup() -> void:
+	if not _slowed and not item_popup.visible:
+		return
+	item_popup.close()
+	scene.set_item_focus(-1)
+	if _slowed:
+		_slowed = false
+		Engine.time_scale = _time_scale_before_popup
 
 
 # ---------------------------------------------------------------- 演出

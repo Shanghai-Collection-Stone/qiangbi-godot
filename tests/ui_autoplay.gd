@@ -28,7 +28,7 @@ var elapsed := 0.0
 var started_at := 0
 
 
-## 加载真实场景、携测试卡进入菜单并设置自动测试倍率
+## 加载真实场景并设置自动测试倍率；每盘用不连接后台的测试卡入场
 ## @keyword-en initialize, ui-autoplay
 ## @keyword-cn 加载真实场景并设置自动测试倍率, 自动测试
 func _initialize() -> void:
@@ -40,10 +40,9 @@ func _initialize() -> void:
 	started_at = Time.get_ticks_msec()
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
-	main._on_card_read.call_deferred("UI-TEST", {"event": "card_read"})
 
 
-## 自动提交动作并检查对局达到结束条件
+## 按刷卡会话阶段推进：待机页刷测试卡、跳过教学、对局里交给 AI、结算后返回待机页并检查结束条件
 ## @keyword-en process, ui-autoplay
 ## @keyword-cn 自动提交动作并检查对局达到结束条件, 自动测试
 func _process(delta: float) -> bool:
@@ -56,26 +55,32 @@ func _process(delta: float) -> bool:
 		quit(1)
 		return false
 
-	if main.overlay.visible:
-		if in_game:
-			in_game = false
-			games_done += 1
-			var s: Dictionary = main.state.stats
-			print("game %d over: rounds won %d, shots %d, items %d" % [
-				games_done, s["rounds_won"], s["shots"], s["items_used"]])
-			items_seen = items_seen or s["items_used"] > 0
-			if shots_dir != "" or (games_done >= MIN_GAMES and items_seen):
-				quit(0)
-				return false
-			if games_done >= MAX_GAMES:
-				printerr("FAIL: no game reached the rounds with items")
-				quit(1)
-				return false
-		if elapsed > 1.0:
+	match main.phase:
+		"gate":
+			if elapsed > 1.0:
+				main._on_card_read("8888", {"event": "card_read", "source": "keyboard_test"})
+		"confirm":
+			main._confirm(false)
+		"game":
 			in_game = true
-			main._start_game()
-	elif main.accepting_input:
-		main.player_action.emit(DealerAI.decide(main.state, GameState.PLAYER, rng))
+			if main.accepting_input:
+				main.player_action.emit(DealerAI.decide(main.state, GameState.PLAYER, rng))
+		"result":
+			if in_game:
+				in_game = false
+				games_done += 1
+				var s: Dictionary = main.state.stats
+				print("game %d over: rounds won %d, shots %d, items %d, score %d" % [
+					games_done, s["rounds_won"], s["shots"], s["items_used"], main.state.score()])
+				items_seen = items_seen or s["items_used"] > 0
+				if shots_dir != "" or (games_done >= MIN_GAMES and items_seen):
+					quit(0)
+					return false
+				if games_done >= MAX_GAMES:
+					printerr("FAIL: no game reached the rounds with items")
+					quit(1)
+					return false
+				main._return_to_gate()
 	return false
 
 

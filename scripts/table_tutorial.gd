@@ -8,7 +8,7 @@ extends PanelContainer
 ## @keyword-en tutorial-lines, voice-script
 ## @keyword-cn 教学文稿, 朗读字幕
 const LINES := {
-	"aim_self": "先看装弹数量。红色是实弹，蓝色是空包弹。这次练习，第一发是空包弹。点桌面枪槽拿枪，再选朝自己出拳。",
+	"aim_self": "先看装弹数量。红色是实弹，蓝色是空包弹。这次练习，第一发是空包弹。按开枪键拿枪，再按左边的道具键对准自己，然后按开枪键出拳。",
 	"last_live": "听到空响了吗？你选的是自己，所以还能继续行动。刚才用掉一发空包弹，剩下的就是实弹。这次选朝庄家出拳。",
 	"odds": "现在只有数量公开，次序是打乱的。一发实弹、两发空包弹。朝自己赌空包，有机会继续；朝庄家出拳，这一发就不会扣你的心。选一个试试。",
 	"odds_self_blank": "你押中了空包弹，所以还可以继续。对局里，每打一发，就用已经公开的结果重新算剩几发。",
@@ -35,6 +35,8 @@ const TITLES := {1: "开枪", 2: "道具"}
 
 var active := false
 var gun_allowed := false
+## 停在结果页等玩家继续时为 true：开枪键继续，放枪键跳过剩余教学
+var waiting_next := false
 var chapter_label := ""
 var _host: Control
 var _heading: Label
@@ -81,7 +83,7 @@ func build(host: Control) -> void:
 	_replay.pressed.connect(_replay_voice)
 	controls.add_child(_replay)
 	_exit = Button.new()
-	_exit.text = "退出教学"
+	_exit.text = "跳过教学"
 	_exit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_exit.pressed.connect(_request_exit)
 	controls.add_child(_exit)
@@ -156,7 +158,8 @@ func _teach_items() -> void:
 		if _leaving:
 			return
 		_speak("item_" + id)
-		_host._say("点击桌上的%s。" % Items.display_name(id))
+		var key := int(_host.scene.items[GameState.PLAYER][0].get_meta("slot")) + 1
+		_host._say("按 %d 号键查看%s，再按一次使用。" % [key, Items.display_name(id)])
 		var action := await _wait_for_action("item")
 		if action.is_empty():
 			return
@@ -219,7 +222,7 @@ func _shoot(line: String, target := -1) -> Dictionary:
 	if _leaving:
 		return {}
 	_speak(line)
-	_host._say("点击枪槽拿枪，再选择出拳目标。")
+	_host._say("按开枪键拿枪；1-4 号键对准自己，5-8 号键对准庄家；再按开枪键出拳。")
 	var action := await _wait_for_action("shoot", target)
 	if action.is_empty():
 		return {}
@@ -243,7 +246,8 @@ func _wait_for_action(kind: String, target := -1) -> Dictionary:
 			continue
 		if target != -1 and action.get("target") != target:
 			_host.sfx.play("deny", -6.0)
-			_host._say("这一步请选择「%s」。" % ("朝自己出拳" if target == GameState.PLAYER else "朝庄家出拳"))
+			_host._say("这一步请对准%s：按 %s 号键，再按开枪键出拳。" % (
+				["自己", "1-4"] if target == GameState.PLAYER else ["庄家", "5-8"]))
 			_host.aim_box.show()
 			continue
 		_host._set_player_input(false)
@@ -258,12 +262,16 @@ func _wait_for_action(kind: String, target := -1) -> Dictionary:
 ## @keyword-en lesson-advance, result-pacing
 ## @keyword-cn 教学继续, 结果停留
 func _wait_for_next(label: String) -> void:
-	_next.text = label
+	_next.text = "%s（开枪键）" % label
 	_next.show()
+	_exit.text = "跳过教学（放枪键）"
+	waiting_next = true
 	while not _leaving:
 		var action: Dictionary = await _host.player_action
 		if action["type"] == "tutorial_next":
 			break
+	waiting_next = false
+	_exit.text = "跳过教学"
 	_next.hide()
 
 

@@ -6,3 +6,6 @@ export.cfg
 export_credentials.cfg
 /build/
 __pycache__/
+# 本机终端密钥等覆盖设置、外设控件可执行文件
+/override.cfg
+/ChedunGameLauncher.exe

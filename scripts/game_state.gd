@@ -61,6 +61,8 @@ var inverted := {}
 var round_over := false
 var round_winner := -1
 var stats := {}
+## 每局结束时玩家剩余的心数（输掉或没打到的局为 0），用于计算得分
+var hp_kept: Array[int] = []
 
 
 ## 设置随机种子并清空整盘统计
@@ -73,6 +75,7 @@ func new_game(seed_value: int = -1) -> void:
 		rng.randomize()
 	round_index = 0
 	stats = {"shots": 0, "items_used": 0, "damage_taken": 0, "damage_dealt": 0, "rounds_won": 0}
+	hp_kept.assign(ROUNDS.map(func(_config: Dictionary) -> int: return 0))
 
 
 ## 按局数重置生命、道具、枪膛和回合状态
@@ -330,6 +333,22 @@ func _damage(actor: int, amount: int) -> void:
 		round_winner = other(actor)
 		if round_winner == PLAYER:
 			stats["rounds_won"] += 1
+			if round_index < hp_kept.size():
+				hp_kept[round_index] = hp[PLAYER]
+
+
+## 本盘得分（满分 100）：三局里玩家赢下时还剩的心数之和占三局心数上限之和的比例；
+## 输掉或没打到的局按 0 颗心算。
+## @keyword-en game-score, hp-kept
+## @keyword-cn 本盘得分, 保留心数
+func score() -> int:
+	var total := 0
+	for config: Dictionary in ROUNDS:
+		total += int(config["hp"])
+	var kept := 0
+	for value: int in hp_kept:
+		kept += value
+	return roundi(100.0 * kept / total) if total > 0 else 0
 
 
 ## 一发子弹被亮出来（开枪或退膛），更新公开计数。被反转过的子弹亮出来的是翻过之后的样子，

@@ -13,8 +13,9 @@ scripts · 游戏逻辑与 3D 场景
 - `game_state.gd` — 子弹、回合、生命和道具纯规则，包括升级卡加倍与空响消耗。
 - `dealer_ai.gd` — 根据公开子弹信息和自身所知道具结果选择行动。
 - `items.gd` — 道具标识、名称与说明。
-- `main.gd` — 三局流程、桌游界面、选目标、装弹、出拳或空响的演出调度。
-- `card_gate.gd` — 游戏封面、待机运镜、刷卡提示和键盘入场。
+- `main.gd` — 刷卡会话（预检、教学选择、起局、心跳、终局）、终端按键、三局流程、桌游界面、选目标、装弹、出拳或空响的演出调度。
+- `card_gate.gd` — 待机动画或静图、后台开局费用、刷卡提示和测试卡入场。
+- `item_popup.gd` — 道具说明弹窗：旋转的道具模型、名称说明和按键提示。
 - `table_tutorial.gd` — 开枪与博弈、实操道具练习、台配语音和字幕。
 - `table_scene.gd` — 桌游室、桌面枪槽、内嵌拳套枪、浣熊布置与动作、道具摆放、点击拾取和镜头效果。
 - `props.gd` — 模型、环境像素材质、平滑道具材质、贴图和星星资源。
@@ -24,11 +25,19 @@ scripts · 游戏逻辑与 3D 场景
 
 ## 函数清单 (Function List)
 
-- `card_gate.CardGate()` — 用带有轻微运镜的游戏封面等待刷卡或键盘入场。 | keywords: card-gate, cover-animation, 刷卡入场, 封面动效
-- `card_gate._ready()` — 加载全屏封面，在底部用平滑字体显示费用与刷卡提示。 | keywords: build-card-gate, reader-caption, 创建入场页, 等待提示
-- `card_gate._process(delta)` — 推进缓慢的封面运镜、底部提示亮度和窗光微尘。 | keywords: animate-cover, camera-drift, 封面动画, 缓慢运镜
-- `card_gate._draw()` — 绘制窗光微尘和衬托底部字幕的渐暗背景。 | keywords: draw-cover-dust, window-light, 绘制封面微尘, 窗光
-- `card_gate._input(event)` — 仅在等待页将连续四次数字 8 转为一笔键盘读卡事件。 | keywords: keyboard-entry, card-shortcut, 键盘入场, 读卡快捷键
+- `card_gate.CardGate()` — 待机页：循环播放待机动画（没有时显示静图），底部显示后台开局费用与刷卡提示。 | keywords: card-gate, attract-screen, 刷卡入场, 等待画面
+- `card_gate.keyboard_card_read(uid, offline)`（信号）— 待机页用键盘打出卡号时发出；offline 为 true 表示测试构建的离线测试卡。 | keywords: keyboard-entry, card-shortcut, 键盘入场, 读卡快捷键
+- `card_gate._ready()` — 铺满画面放置待机动画或静态图，再叠上费用文字和状态小字。 | keywords: build-card-gate, reader-caption, 创建入场页, 等待提示
+- `card_gate.set_cost(cost)` — 更新开局费用，小于 0 显示 `--`。 | keywords: set-cost, start-cost, 设置开局费用, 开局费用
+- `card_gate.set_status(text)` — 右下角给工作人员看的运维端、读卡器问题。 | keywords: set-gate-status, admission-recovery, 设置待机状态, 入场恢复
+- `card_gate.show_notice(text, error, seconds)` — 暂时把费用文字换成提示（如预检失败原因）。 | keywords: show-notice, reader-caption, 显示提示, 等待提示
+- `card_gate._process(_delta)` — 提示到期后恢复费用文字，并让文字轻微呼吸。 | keywords: animate-caption, reader-caption, 字幕动画, 等待提示
+- `card_gate._input(event)` — 收集待机页键盘数字：打出键盘卡号（默认 1688）按真实手环发出读卡，测试构建里打出 8888 发出离线测试卡；按键间隔超 3 秒重新计。 | keywords: keyboard-entry, card-shortcut, 键盘入场, 读卡快捷键
+- `card_gate._digit_of(event)` — 把主键盘或小键盘数字键转成数字字符，其他键返回空串。 | keywords: keyboard-digit, card-shortcut, 键盘数字, 读卡快捷键
+- `card_gate._show_cost()` — 恢复显示开局费用。 | keywords: show-cost, start-cost, 显示开局费用, 开局费用
+- `card_gate._fit_video()` — 待机视频按原比例放大到盖住整个页面并居中，超出的边裁掉，不拉伸变形 | keywords: cover-video, fill-screen, 视频铺满, 铺满屏幕
+- `card_gate._fit_text_root()` — 文字图层抵消父级缩放，按实际渲染像素排版和栅格化，避免文字被放大发虚。 | keywords: crisp-caption, reader-caption, 清晰文字, 等待提示
+- `card_gate._text_label(font, font_size, outline)` — 在文字图层里创建带深色描边和投影的标签。 | keywords: caption-label, reader-caption, 字幕标签, 等待提示
 - `crt_panel.CrtPanel()` — 绘制米白色桌游计分板、像素生命和回合倒计时 | keywords: table-scoreboard, crt-panel, 桌游计分板, 计分板
 - `crt_panel._init()` — 固定尺寸 156×84、不接鼠标；准备好暖铜细边的米白色底板 | keywords: panel-init, panel-frame, 计分板初始化, 底板
 - `crt_panel._process(delta)` — 大号拳套的提示和最后 10 秒的倒计时要闪烁，这两种时候每帧重画 | keywords: blink-redraw, panel-tick, 闪烁重画, 每帧更新
@@ -59,7 +68,8 @@ scripts · 游戏逻辑与 3D 场景
 - `game_state.shoot(actor, target)` — 消耗当前子弹、结算伤害并处理回合交接 | keywords: resolve-shot, game-state, 开枪结算, 游戏规则
 - `game_state._pass_turn(from_actor)` — 把回合交给对手；如果对手被铐住则跳过他，返回被跳过的角色（没有则 -1） | keywords: pass-turn, game-state, 交出回合, 游戏规则
 - `game_state._heal(actor, amount)` — 恢复生命且不超过本局上限 | keywords: heal-actor, game-state, 恢复生命, 游戏规则
-- `game_state._damage(actor, amount)` — 扣除生命、记录统计并在归零时结束本局 | keywords: damage-actor, game-state, 结算伤害, 游戏规则
+- `game_state._damage(actor, amount)` — 扣除生命、记录统计并在归零时结束本局，玩家赢下时记下剩余心数 | keywords: damage-actor, game-state, 结算伤害, 游戏规则
+- `game_state.score()` — 本盘得分（满分 100）：三局赢下时剩余心数之和占三局心数上限之和的比例，输掉或没打到的局记 0 | keywords: game-score, hp-kept, 本盘得分, 保留心数
 - `game_state._reveal(live, index)` — 一发子弹被亮出来（开枪或退膛），更新公开计数。被反转过的子弹亮出来的是翻过之后的样子， | keywords: public-tally, reveal-shell, 公开计数, 亮弹
 - `hit_overlay.HitOverlay()` — 在玩家受击时绘制并渐隐屏幕边缘的像素金星 | keywords: hit-overlay, screen-effect, 受击覆盖层, 屏幕金星
 - `hit_overlay._init()` — 铺满画面、不接鼠标、最近邻放大，挂上金星着色器；平时隐藏 | keywords: overlay-init, star-overlay, 金星初始化, 覆盖层
@@ -70,29 +80,39 @@ scripts · 游戏逻辑与 3D 场景
 - `hit_overlay._edge_point()` — 画面四周随机一点：上下各 40 像素、左右各 70 像素的边带 | keywords: edge-point, border-band, 边缘取点, 四周
 - `hit_overlay._sparkle(img, center, r, appear)` — 一颗四角闪光星：上下左右四道越往外越细的光芒、四道短的斜光，中间白色星心 | keywords: sparkle-star, twinkle, 四角星, 闪光
 - `hit_overlay._dot(img, p, appear, core)` — 在遮罩上点一个星星像素（出界不画） | keywords: star-pixel, plot-pixel, 星星像素, 点像素
+- `item_popup.ItemPopup()` — 道具说明弹窗：左侧转动的道具模型，右侧名称、说明、不能用的原因和按键提示 | keywords: item-popup, item-preview, 道具弹窗, 道具预览
+- `item_popup._ready()` — 搭建左图右文布局和带灯光的独立预览场景 | keywords: build-item-popup, item-preview, 搭建道具弹窗, 道具预览
+- `item_popup.open(slot_index, id, block_reason)` — 展示指定格子的道具与当前不能使用的原因 | keywords: open-item-popup, item-preview, 打开道具弹窗, 道具预览
+- `item_popup.close()` — 收起弹窗并停止渲染预览场景 | keywords: close-item-popup, item-preview, 收起道具弹窗, 道具预览
+- `item_popup._process(_delta)` — 按真实时间转动预览模型，不受慢动作影响 | keywords: spin-preview, item-preview, 转动预览, 道具预览
+- `item_popup._centered_model(id)` — 按包围盒把道具缩放到统一大小并居中 | keywords: center-preview-model, item-preview, 居中预览模型, 道具预览
 - `items.Items()` — 定义全部道具标识、中文名称和效果说明 | keywords: item-catalog, items, 道具目录, 道具定义
 - `items.display_name(id)` — 按道具标识返回中文名称 | keywords: item-name, items, 道具名称, 道具定义
 - `items.description(id)` — 按道具标识返回效果说明 | keywords: item-description, items, 道具说明, 道具定义
-- `main._ready()` — 启动读卡控件，初始化场景与音效并显示刷卡入场页 | keywords: main-ready, main, 主场景初始化, 游戏流程
+- `main._ready()` — 启动读卡控件和终端接口，初始化场景与音效并显示待机页 | keywords: main-ready, main, 主场景初始化, 游戏流程
 - `main._process(delta)` — 回合倒计时：只在等玩家操作（点道具、点枪、选开枪对象）时走，道具演出期间暂停 | keywords: countdown-tick, turn-timeout, 倒计时更新, 超时
 - `main._on_turn_timeout()` — 时间到：枪替玩家随机选一个对象开火 | keywords: timeout-shot, random-target, 超时开枪, 随机目标
 - `main._build_ui()` — 创建高清三维视口及使用原逻辑尺寸的界面控件。 | keywords: build-ui, main, 构建界面, 游戏流程
+- `main._fit_to_viewport()` — 按窗口实际比例铺满屏幕：逻辑尺寸随视口扩展，贴边的记录框、教学侧栏、底部字幕和局名横幅重新定位，镜头调整视角 | keywords: fit-to-viewport, fill-screen, 适配窗口, 铺满屏幕
 - `main._resize_world_view(view)` — 将三维视口的尺寸同步为逻辑界面的两倍，保留容器坐标转换。 | keywords: resize-world-view, viewport-sizing, 同步三维视口, 视口尺寸
 - `main._make_theme()` — 创建像素字体、奶油文字和灰绿按钮的界面主题 | keywords: make-theme, main, 创建主题, 游戏流程
 - `main._box(bg, border)` — 圆角小方框：按钮和面板共用 | keywords: rounded-box, ui-stylebox, 圆角方框, 界面底板
 - `main._label(pos, font_size, color, width, parent)` — 按位置、字号和颜色创建可选自动换行的标签 | keywords: create-label, main, 创建标签, 游戏流程
 - `main._aim_button(parent, text, font_size, min_size, callback)` — 开枪选项按钮：放进容器里由容器排版，min_size 统一宽度 | keywords: aim-button, option-layout, 开枪按钮, 选项排版
 - `main._show_menu(title, body, buttons, title_size, body_align)` — 重建并显示包含标题、正文和按钮的菜单 | keywords: show-menu, main, 显示菜单, 游戏流程
-- `main._show_title()` — 显示标题菜单和开始、教学、规则、读卡、退出按钮 | keywords: show-title, main, 显示标题, 游戏流程
-- `main._retry_waiting_reader()` — 等待刷卡时在后台重新连接故障控件或重新查找设备。 | keywords: retry-waiting-reader, admission-recovery, 等待页重试, 入场恢复
-- `main._show_card_test()` — 展示通用读卡插件的连接和刷卡状态。 | keywords: card-test-menu, reader-integration, 读卡测试, 读卡接入
-- `main._refresh_card_test()` — 更新读卡测试正文，区分启动件连接和物理读卡器状态。 | keywords: refresh-card-test, reader-connection, 刷新读卡测试, 读卡连接
-- `main._on_card_read(uid, _event)` — 首次有效刷卡后进入标题菜单，测试页只显示卡号末四位 | keywords: card-received, masked-card, 收到卡号, 卡号遮罩
-- `main._show_tutorial_menu()` — 提供开枪与博弈、道具练习的独立入口。 | keywords: tutorial-menu, chapter-selection, 教学菜单, 章节选择
-- `main._start_tutorial(chapter)` — 进入练习桌，收尾时释放场景状态并提供下一篇或正式对局。 | keywords: start-tutorial, lesson-lifecycle, 开始教学, 课堂收尾
-- `main._show_rules()` — 显示回合规则、道具说明和返回按钮 | keywords: show-rules, main, 显示规则, 游戏流程
+- `main._refresh_gate()` — 待机页显示开局费用，并在右下角写出运维端或读卡器的问题 | keywords: refresh-gate, admission-recovery, 刷新待机页, 入场恢复
+- `main._poll_waiting()` — 待机时重试离线的读卡器，运维端出错时立即、平时每分钟刷新开局费用 | keywords: poll-waiting, admission-recovery, 待机轮询, 入场恢复
+- `main._on_keyboard_card(uid, offline)` — 待机页键盘卡号：键盘卡号与真实手环一样走预检和起局，离线测试卡不连后台 | keywords: keyboard-card, card-received, 键盘卡号, 收到卡号
+- `main._on_card_read(uid, event)` — 待机页收到手环先做开局预检，能玩进入教学选择，不能玩在待机页说明原因；测试构建的离线测试卡（source 为 keyboard_test）不连后台 | keywords: card-received, run-precheck, 收到卡号, 开局预检
+- `main._show_confirm(data)` — 显示玩家、余额和本局费用，询问是否先玩教学关（开枪键玩、放枪键跳过），超时回待机页 | keywords: confirm-tutorial, card-session, 教学选择, 刷卡会话
+- `main._confirm(with_tutorial)` — 起局扣费并开始心跳，再进入教学关或直接开局 | keywords: confirm-start, run-start, 确认开局, 起局
+- `main._on_phase_timeout()` — 教学选择或结算画面停留超时后回到待机页 | keywords: phase-timeout, card-session, 阶段超时, 刷卡会话
+- `main._send_heartbeat()` — 对局进行中定时向后台续期 | keywords: send-heartbeat, run-heartbeat, 发送心跳, 心跳续期
+- `main._return_to_gate()` — 结束本次刷卡会话，收起桌面回到待机页并刷新开局费用 | keywords: return-to-gate, card-session, 回到待机页, 刷卡会话
+- `main._start_tutorial(chapter)` — 进入练习桌运行一篇教学，收尾时释放场景状态；返回 false 表示玩家跳过了教学 | keywords: start-tutorial, lesson-lifecycle, 开始教学, 课堂收尾
 - `main._start_game()` — 开始一局：换成对局音乐，开始流程 | keywords: start-game, game-music, 开始游戏, 对局音乐
-- `main._game_over(win)` — 一局结束：结算界面，音乐恢复并换回标题曲 | keywords: game-over, result-screen, 游戏结束, 结算界面
+- `main._game_over(win)` — 一盘结束：显示战绩与得分，向后台终局上报分数，展示奖励和余额后等待返回待机页 | keywords: game-over, result-screen, 游戏结束, 结算界面
+- `main._settlement_text(reply)` — 把终局回复写成奖励与余额说明，失败时提示联系工作人员 | keywords: settlement-text, run-end, 结算说明, 终局
 - `main._run_game()` — 依次执行三局游戏、装弹、双方回合和胜负结算 | keywords: run-game, main, 运行整盘, 游戏流程
 - `main._transform_dealer(form)` — 播放浣熊恢复坐姿和下一局的桌边动作。 | keywords: dealer-transition, round-intro, 庄家过场, 局间提示
 - `main._do_load()` — 装弹演出：公布实弹/空包弹数、子弹立桌上再装进枪，然后两边各自摆上新发的道具 | keywords: reload-sequence, deal-items, 装弹演出, 发放道具
@@ -100,9 +120,16 @@ scripts · 游戏逻辑与 3D 场景
 - `main._dealer_turn()` — 让行刑人使用道具并开枪，完成回合演出 | keywords: dealer-turn, main, 庄家回合, 游戏流程
 - `main._set_player_input(on)` — 切换玩家操作状态并在禁用时收起瞄准选项 | keywords: player-input, main, 玩家输入, 游戏流程
 - `main._on_item_clicked(index)` — 在可操作且未瞄准时提交使用道具的动作 | keywords: item-clicked, main, 点击道具, 游戏流程
-- `main._on_gun_clicked()` — 从桌面枪槽拿起拳套枪，再显示开枪目标选项。 | keywords: gun-clicked, main, 点击枪械, 游戏流程
+- `main._on_gun_clicked()` — 从桌面枪槽拿起拳套枪，枪口默认对着庄家，再显示开枪目标选项。 | keywords: gun-clicked, main, 点击枪械, 游戏流程
+- `main._set_aim_target(target)` — 持枪时切换枪口目标并高亮对应按钮 | keywords: set-aim-target, terminal-keys, 切换瞄准目标, 终端键位
 - `main._on_aim(target)` — 提交向指定目标开枪的玩家动作 | keywords: choose-target, main, 选择目标, 游戏流程
 - `main._on_aim_cancel()` — 取消瞄准，把枪降回桌面槽内后恢复交互。 | keywords: cancel-aim, main, 取消瞄准, 游戏流程
+- `main._unhandled_input(event)` — 终端按键分发：道具键 1–8、开枪键、放枪键按当前阶段转成操作，不占用系统组合键 | keywords: terminal-input, terminal-keys, 终端输入, 终端键位
+- `main._on_shoot_key()` — 开枪键：教学选择时玩教学，结算时返回；对局中第一次拿枪、持枪后出拳；教学结果页继续 | keywords: shoot-key, terminal-keys, 开枪键, 终端键位
+- `main._on_holster_key()` — 放枪键：教学选择时跳过教学；对局中收起道具弹窗或放下枪；教学结果页跳过剩余教学 | keywords: holster-key, terminal-keys, 放枪键, 终端键位
+- `main._on_item_key(slot)` — 道具键：持枪时 1–4 对准自己、5–8 对准庄家；未持枪时第一次弹出说明，再按同一键使用 | keywords: item-key, terminal-keys, 道具键, 终端键位
+- `main._open_item_popup(slot, index)` — 弹出道具说明并放大桌上道具，弹窗期间时间放慢 | keywords: open-item-popup, popup-time-scale, 打开道具弹窗, 弹窗时间流速
+- `main._close_item_popup()` — 收起道具说明，恢复道具大小和时间流速 | keywords: close-item-popup, popup-time-scale, 收起道具弹窗, 弹窗时间流速
 - `main._present_item(res, index)` — 按道具结果播放模型动画、音效、提示和特殊效果 | keywords: present-item, main, 道具演出, 游戏流程
 - `main._present_shot(res)` — 开枪演出：举枪、瞄准（音乐压闷）、开枪或空响（音乐放开）、拉枪栓、放下枪 | keywords: shot-sequence, suspense, 开枪流程, 紧张感
 - `main._dealer_hit_fx(damage)` — 浣熊中拳时顿帧、闪光并播放卡通撞击声。 | keywords: dealer-hit-fx, impact-feedback, 庄家中弹, 受击演出
@@ -183,6 +210,10 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene._build_hit_fx()` — 行刑人挨打时迸出来的一把五颜六色、打着转的星星，和一团白色的卡通烟（换装时也用） | keywords: star-burst, cartoon-puff, 星星粒子, 卡通烟
 - `table_scene._build_dizzy()` — 晕倒时头顶上转圈的五颗小黄星 | keywords: dizzy-stars, orbit-ring, 晕眩星星, 头顶转圈
 - `table_scene._build_gun()` — 加载拳套枪，以桌面槽口作为固定的点击与悬停区域。 | keywords: build-gun, table-scene, 创建枪械, 场景演出
+- `table_scene.fit_aspect(aspect)` — 按画面宽高比设定垂直视角：比 16:9 更高的屏幕加大视角保住左右范围，更宽的屏幕沿用 68° | keywords: fit-camera-aspect, fill-screen, 镜头适配比例, 铺满屏幕
+- `table_scene._add_slot_key_label(slot)` — 在玩家道具格近角印上对应的道具键编号（1–8） | keywords: slot-key-label, terminal-keys, 道具格键号, 终端键位
+- `table_scene.item_index_at(slot)` — 玩家第 slot 格上道具在道具列表里的下标，空格返回 -1 | keywords: slot-item-index, terminal-keys, 格子道具下标, 终端键位
+- `table_scene.set_item_focus(index)` — 放大正在查看说明的玩家道具，-1 时恢复 | keywords: focus-item, item-popup, 聚焦道具, 道具弹窗
 - `table_scene.slot_position(side, slot)` — 把双方编号与道具格编号转换成桌面位置 | keywords: slot-position, table-scene, 道具格位置, 场景演出
 - `table_scene._solve_arm(i, wrist)` — 两段手臂 IK：肩固定，手腕到 wrist，肘按 ELBOW_POLES 往下往外弯；够不着时整条手臂沿直线拉长 | keywords: arm-ik, elbow-solve, 手臂IK, 肘部求解
 - `table_scene._place_segment(segment, from, to)` — 把沿本地 Y 轴长 1 米、原点居中的手臂段拉伸摆到两点之间 | keywords: arm-segment, place-between, 手臂段, 两点摆放
@@ -242,7 +273,7 @@ scripts · 游戏逻辑与 3D 场景
 - `table_tutorial._prepare(shells, item, show_load)` — 用固定或打乱的弹序搭好练习桌，必要时展示弹型数量。 | keywords: setup-exercise, tutorial-fixture, 准备练习, 教学弹序
 - `table_tutorial._shoot(line, target)` — 朗读指定射击提示，收到有效选择后沿用真实规则和出枪演出。 | keywords: practice-shot, guided-aim, 练习射击, 引导瞄准
 - `table_tutorial._wait_for_action(kind, target)` — 只接收当前练习允许的操作，错误选项留在原步骤并提示。 | keywords: tutorial-input, action-validation, 教学输入, 操作校验
-- `table_tutorial._wait_for_next(label)` — 在结果展示阶段等待玩家继续或退出。 | keywords: lesson-advance, result-pacing, 教学继续, 结果停留
+- `table_tutorial._wait_for_next(label)` — 在结果展示阶段等待玩家继续（开枪键）或跳过剩余教学（放枪键）。 | keywords: lesson-advance, result-pacing, 教学继续, 结果停留
 - `table_tutorial._speak(key)` — 同步切换提示文字与对应语音片段。 | keywords: speak-lesson, synced-subtitle, 朗读课堂, 字幕同步
 - `table_tutorial._replay_voice()` — 重新播放当前字幕的台配音频。 | keywords: replay-narration, offline-voice, 重听语音, 离线朗读
 - `table_tutorial._advance()` — 发送继续信号，接着展示下一步。 | keywords: continue-lesson, tutorial-button, 继续课堂, 教学按钮
@@ -253,17 +284,68 @@ scripts · 游戏逻辑与 3D 场景
 | 中文 | English |
 |---|---|
 | 刷卡入场 | card-gate |
-| 封面动效 | cover-animation |
-| 拳套轮盘封面 | roulette-cover |
 | 等待画面 | attract-screen |
+| 待机动画 | wait-video |
+| 待机静图 | wait-still |
+| 费用文字颜色 | caption-color |
 | 创建入场页 | build-card-gate |
 | 等待提示 | reader-caption |
-| 封面动画 | animate-cover |
-| 缓慢运镜 | camera-drift |
-| 绘制封面微尘 | draw-cover-dust |
-| 窗光 | window-light |
+| 设置开局费用 | set-cost |
+| 开局费用 | start-cost |
+| 设置待机状态 | set-gate-status |
+| 显示提示 | show-notice |
+| 字幕动画 | animate-caption |
+| 显示开局费用 | show-cost |
+| 字幕标签 | caption-label |
+| 清晰文字 | crisp-caption |
+| 铺满屏幕 | fill-screen |
+| 适配窗口 | fit-to-viewport |
+| 视频铺满 | cover-video |
+| 镜头适配比例 | fit-camera-aspect |
 | 键盘入场 | keyboard-entry |
 | 读卡快捷键 | card-shortcut |
+| 键盘数字 | keyboard-digit |
+| 键盘卡号设置 | keyboard-card-setting |
+| 测试卡号 | test-card |
+| 按键间隔 | digit-gap |
+| 键盘卡号 | keyboard-card |
+| 本盘得分 | game-score |
+| 保留心数 | hp-kept |
+| 道具弹窗 | item-popup |
+| 道具预览 | item-preview |
+| 预览尺寸 | preview-size |
+| 搭建道具弹窗 | build-item-popup |
+| 打开道具弹窗 | open-item-popup |
+| 收起道具弹窗 | close-item-popup |
+| 转动预览 | spin-preview |
+| 居中预览模型 | center-preview-model |
+| 弹窗时间流速 | popup-time-scale |
+| 刷卡会话 | card-session |
+| 教学选择时限 | confirm-seconds |
+| 结算停留时间 | result-seconds |
+| 心跳间隔 | heartbeat-seconds |
+| 刷新待机页 | refresh-gate |
+| 待机轮询 | poll-waiting |
+| 开局预检 | run-precheck |
+| 教学选择 | confirm-tutorial |
+| 确认开局 | confirm-start |
+| 起局 | run-start |
+| 阶段超时 | phase-timeout |
+| 发送心跳 | send-heartbeat |
+| 心跳续期 | run-heartbeat |
+| 回到待机页 | return-to-gate |
+| 结算说明 | settlement-text |
+| 终局 | run-end |
+| 终端键位 | terminal-keys |
+| 终端输入 | terminal-input |
+| 开枪键 | shoot-key |
+| 放枪键 | holster-key |
+| 道具键 | item-key |
+| 切换瞄准目标 | set-aim-target |
+| 道具格键号 | slot-key-label |
+| 格子道具下标 | slot-item-index |
+| 聚焦道具 | focus-item |
+| 键号字体 | slot-key-font |
 | 桌游计分板 | table-scoreboard |
 | 计分板 | crt-panel |
 | 面板文字 | panel-ink |
@@ -398,20 +480,10 @@ scripts · 游戏逻辑与 3D 场景
 | 开枪按钮 | aim-button |
 | 选项排版 | option-layout |
 | 显示菜单 | show-menu |
-| 显示标题 | show-title |
-| 等待页重试 | retry-waiting-reader |
 | 入场恢复 | admission-recovery |
-| 读卡测试 | card-test-menu |
-| 读卡接入 | reader-integration |
-| 刷新读卡测试 | refresh-card-test |
-| 读卡连接 | reader-connection |
 | 收到卡号 | card-received |
-| 卡号遮罩 | masked-card |
-| 教学菜单 | tutorial-menu |
-| 章节选择 | chapter-selection |
 | 开始教学 | start-tutorial |
 | 课堂收尾 | lesson-lifecycle |
-| 显示规则 | show-rules |
 | 开始游戏 | start-game |
 | 对局音乐 | game-music |
 | 游戏结束 | game-over |
@@ -725,8 +797,13 @@ scripts · 游戏逻辑与 3D 场景
 
 ## 类型导出 (Type Exports)
 
-- `card_gate.CardGate`（class_name）— 用带有轻微运镜的游戏封面等待刷卡或键盘入场。 | keywords: card-gate, cover-animation, 刷卡入场, 封面动效
-- `card_gate.COVER`（常量）— 入场页使用的全屏桌游室封面。 | keywords: roulette-cover, attract-screen, 拳套轮盘封面, 等待画面
+- `card_gate.CardGate`（class_name）— 待机页：循环播放待机动画（没有时显示静图），底部显示后台开局费用与刷卡提示。 | keywords: card-gate, attract-screen, 刷卡入场, 等待画面
+- `card_gate.VIDEO_PATH`（常量）— 待机动画 `res://art/wait_screen.ogv`，换成自己的视频时替换该文件。 | keywords: wait-video, attract-screen, 待机动画, 等待画面
+- `card_gate.STILL_PATH`（常量）— 没有待机动画时显示的静态待机图。 | keywords: wait-still, attract-screen, 待机静图, 等待画面
+- `card_gate.CAPTION_COLOR`（常量）— 底部费用文字的颜色 | keywords: caption-color, reader-caption, 费用文字颜色, 等待提示
+- `card_gate.SETTING_KEYBOARD_CARD`（常量）— 项目设置 `terminal/keyboard_card`，待机页键盘输入就能入场的卡号（默认 1688），按真实手环走预检、起局和扣费；留空关闭 | keywords: keyboard-card-setting, card-shortcut, 键盘卡号设置, 读卡快捷键
+- `card_gate.TEST_CARD`（常量）— 测试构建里不连后台、不扣费的测试卡号 8888 | keywords: test-card, card-shortcut, 测试卡号, 读卡快捷键
+- `card_gate.DIGIT_GAP_MS`（常量）— 键盘输入卡号时两次按键的最长间隔（毫秒） | keywords: digit-gap, card-shortcut, 按键间隔, 读卡快捷键
 - `crt_panel.CrtPanel`（class_name）— 绘制米白色桌游计分板、像素生命和回合倒计时 | keywords: table-scoreboard, crt-panel, 桌游计分板, 计分板
 - `crt_panel.INK`（常量）— 计分板正文的深青色 | keywords: panel-ink, crt-panel, 面板文字, 计分板
 - `crt_panel.DIM`（常量）— 计分板分隔线和空心爱心的浅色 | keywords: panel-dim, crt-panel, 面板弱色, 计分板
@@ -749,6 +826,8 @@ scripts · 游戏逻辑与 3D 场景
 - `hit_overlay.HitOverlay`（class_name）— 在玩家受击时绘制并渐隐屏幕边缘的像素金星 | keywords: hit-overlay, screen-effect, 受击覆盖层, 屏幕金星
 - `hit_overlay.SIZE`（常量）— 遮罩分辨率：画面 640×360 的一半 | keywords: star-mask, mask-size, 金星遮罩, 遮罩尺寸
 - `hit_overlay.SHADER`（常量）— 屏幕金星的像素着色器资源 | keywords: star-shader, hit-overlay, 金星着色器, 屏幕金星
+- `item_popup.ItemPopup`（class_name）— 道具说明弹窗：转动的道具模型、名称、说明和按键提示 | keywords: item-popup, item-preview, 道具弹窗, 道具预览
+- `item_popup.PREVIEW_SIZE`（常量）— 预览模型最长边缩放到的尺寸（米） | keywords: preview-size, item-preview, 预览尺寸, 道具预览
 - `items.Items`（class_name）— 定义全部道具标识、中文名称和效果说明 | keywords: item-catalog, items, 道具目录, 道具定义
 - `items.MAGNIFIER`（常量）— 查看当前子弹的放大镜道具标识 | keywords: magnifier-id, items, 放大镜标识, 道具定义
 - `items.CIGARETTE`（常量）— 恢复一点生命的香烟道具标识 | keywords: cigarette-id, items, 香烟标识, 道具定义
@@ -775,6 +854,10 @@ scripts · 游戏逻辑与 3D 场景
 - `main.POST_SHADER`（常量）— 三维画面显示时使用的后期着色器资源 | keywords: post-shader, main, 后期着色器, 游戏流程
 - `main.WORLD_RENDER_SCALE`（常量）— 三维渲染相对 HUD 排版的尺寸倍率。 | keywords: world-render-scale, supersampled-view, 三维渲染倍率, 高清视口
 - `main.FALLBACK_FONTS`（常量）— 中文像素字体之外的系统字体回退顺序 | keywords: fallback-fonts, main, 回退字体, 游戏流程
+- `main.CONFIRM_SECONDS`（常量）— 刷卡后选择是否玩教学关的等待时间（秒），超时不扣费回待机页 | keywords: confirm-seconds, card-session, 教学选择时限, 刷卡会话
+- `main.RESULT_SECONDS`（常量）— 结算画面停留时间（秒），之后自动回待机页 | keywords: result-seconds, card-session, 结算停留时间, 刷卡会话
+- `main.HEARTBEAT_SECONDS`（常量）— 对局心跳间隔（秒） | keywords: heartbeat-seconds, card-session, 心跳间隔, 刷卡会话
+- `main.POPUP_TIME_SCALE`（常量）— 道具说明弹窗打开期间的时间流速倍率 | keywords: popup-time-scale, item-popup, 弹窗时间流速, 道具弹窗
 - `props.Props`（class_name）— 加载模型并提供像素材质、道具和卡通贴图 | keywords: game-props, props, 游戏模型, 模型材质
 - `props.MODEL_DIR`（常量）— 模型和贴图目录（由 art 模块生成） | keywords: asset-dir, model-dir, 资源目录, 模型目录
 - `props.TEXTURE_DIR`（常量）— 环境贴图与道具标签的资源根目录 | keywords: texture-dir, props, 贴图目录, 模型材质
@@ -802,6 +885,7 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene.ITEM_SCALE`（常量）— 桌面道具模型的统一缩放倍率 | keywords: item-scale, table-scene, 道具缩放, 场景演出
 - `table_scene.SHELL_ROW_Z`（常量）— 装弹展示时子弹排列的纵向坐标 | keywords: shell-row, table-scene, 子弹展示排, 场景演出
 - `table_scene.GUN_SCALE`（常量）— 拳套枪模型的统一缩放倍率 | keywords: gun-scale, table-scene, 枪械缩放, 场景演出
+- `table_scene.SLOT_KEY_FONT`（常量）— 道具格键号使用的像素字体 | keywords: slot-key-font, terminal-keys, 键号字体, 终端键位
 - `table_scene.GUN_DOCK_LIFT`（常量）— 枪在槽位正上方的抬升距离，供拿起和放回的竖直段使用。 | keywords: dock-lift, gun-clearance, 离槽高度, 取放净空
 - `table_scene.UPPER_ARM`（常量）— 庄家的手臂：上臂、前臂长度和肘部弯曲方向（和 art/blender/build_dealer.py 一致） | keywords: arm-length, elbow-pole, 手臂长度, 肘部方向
 - `table_scene.FOREARM`（常量）— 庄家前臂在解析手臂求解中的长度 | keywords: forearm-length, table-scene, 前臂长度, 场景演出
@@ -833,11 +917,12 @@ scripts · 游戏逻辑与 3D 场景
 - **枪槽取放**：`GunDock` 按导入模型定位枪的静止姿势，鼠标悬停时独立槽边 `GunSlotRim` 发出暖色高亮。枪先直上离槽再进入手持姿势，回槽时从正上方降下；同时到来的取放请求依次执行。
 - **拳套升级卡**：`Items.BOOST` 沿用模型标识 `saw`。使用后计分板提示 `伤害×2`，枪的外观维持闭合。下一次扣扳机即消耗，实际出拳时拳套放大到 1.4 倍、扣两颗心，空响扣零。
 - **浣熊庄家**：马甲和胸针随上身后仰，前臂与握枪爪子由两段 IK 摆放。三局开场依次点头、挽袖与放下怀表。中普通拳后放回枪并扶正胸针，中重拳时椅子后滑再回到桌边，同时头顶冒星。
-- **画面**：三维和屏幕以 1280×720 渲染，三维开启 2 倍 MSAA，HUD 仍按 640×360 的逻辑坐标排版。道具用高清贴图与线性各向异性采样，环境继续使用原有的贴图与采样。窗光、暖色吊灯和灰绿地毯构成桌游室。受击时以星星、镜头晃动和击打声提示结果。
+- **画面**：以 1280×720 为基准渲染，`window/stretch/aspect="expand"` 让非 16:9 屏幕也铺满不留黑边、不拉伸（如 16:10 为 1280×800）：HUD 逻辑尺寸随之扩展（短边 360），`main._fit_to_viewport` 重新摆放贴边元素，镜头在更高的屏幕上加大垂直视角，待机视频按比例铺满裁边。三维开启 2 倍 MSAA。道具用高清贴图与线性各向异性采样，环境继续使用原有的贴图与采样。窗光、暖色吊灯和灰绿地毯构成桌游室。受击时以星星、镜头晃动和击打声提示结果。
 - **音频**：标题与结算播放 Bleak Terminal，对局播放 Omen；瞄准停顿期间通过 Music 总线压低音乐，出拳或空响后恢复。
-- **教学关**：标题菜单独立进入开枪与博弈、道具练习。教学使用正式对局的规则和动画，等待玩家完成操作并关闭回合计时。字幕随台配语音切换，可重听、退出、继续下一篇或进入正式对局。
+- **教学关**：刷卡后选择玩教学时依次进行开枪与博弈、道具练习。教学使用正式对局的规则和动画，等待玩家完成操作并关闭回合计时。字幕随台配语音切换，可重听；每步结果页按开枪键继续、放枪键跳过剩余教学直接开局。
 - **触发方式**：桌面交互由节点树内的 Godot 信号连接，无外部注册入口。
-- **读卡测试**：从通用插件订阅连接状态与卡号，区分本机读卡服务和设备状态，游戏界面只显示卡号末四位。
-- **刷卡入场**：游戏启动时在后台打开同目录的读卡控件，等候时显示全屏封面和一行费用提示。显示币数取自 `application/config/joker_coin_cost`，默认用 `n` 占位。首次有效读卡或连续输入 `8888` 后打开标题菜单。设备异常时自动重试。
+- **刷卡会话**：待机页循环播放 `art/wait_screen.ogv`（缺失时显示 `art/wait_screen.png`），底部显示「开始游戏需要小丑币：N」，N 由 `scripts/terminal` 从后台本机位规则取得。刷手环 → 开局预检（失败在待机页说明原因）→ 显示余额与本局费用并询问教学（开枪键玩、放枪键跳过，30 秒无操作回待机页且不扣费）→ 起局扣费并每 60 秒心跳 → 教学/对局 → 终局上报得分并展示奖励与余额 → 15 秒或按开枪键回待机页。待机页用键盘打出 `terminal/keyboard_card` 的卡号（默认 `1688`，主键盘、小键盘数字都行，间隔不超过 3 秒）等同刷了这张卡号的手环，正式包同样生效；测试构建里打出 `8888` 是不连后台的测试卡，正式包不响应。读卡器离线时每 12 秒重试。
+- **得分**：满分 100，按三局赢下时剩余心数之和占三局心数上限之和（2+4+6）的比例四舍五入，输掉或没打到的局记 0。
+- **终端按键**：项目设置的输入映射 `terminal_item_1`–`terminal_item_8`（默认数字键 1–8 与小键盘 1–8）、`terminal_shoot`（默认 J）、`terminal_holster`（默认 K），不使用 Alt、Ctrl、Win、F 键、Esc、Tab 等系统组合。道具键对应玩家一侧 8 个格子：左 2×2 为 1–4、右 2×2 为 5–8，格子近角印有编号。第一次按弹出道具说明（时间放慢到 1/4，倒计时同样变慢），再按同一键使用，放枪键收起。开枪键第一次拿枪（枪口默认对庄家），持枪时 1–4 对准自己、5–8 对准庄家，再按开枪键出拳，放枪键放下。鼠标点击仍可直接操作。
 
 - **索引覆盖**：函数清单覆盖全部命名函数和类，类型导出覆盖全部类与公开常量；关键词与源码文档逐字一致。Godot 场景信号只在本地节点树中连接，不注册到外部事件总线。
