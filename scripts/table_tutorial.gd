@@ -8,25 +8,29 @@ extends PanelContainer
 ## @keyword-en tutorial-lines, voice-script
 ## @keyword-cn 教学文稿, 朗读字幕
 const LINES := {
-	"aim_self": "先看装弹数量。红色是实弹，蓝色是空包弹。这次练习，第一发是空包弹。按开枪键拿枪，再按左边的道具键对准自己，然后按开枪键出拳。",
+	"aim_self": "先看装弹数量。红色是实弹，蓝色是空包弹。这次练习，第一发是空包弹。按放枪键拿枪，再按左边的道具键对准自己，然后按开枪键出拳。",
 	"last_live": "听到空响了吗？你选的是自己，所以还能继续行动。刚才用掉一发空包弹，剩下的就是实弹。这次选朝庄家出拳。",
 	"odds": "现在只有数量公开，次序是打乱的。一发实弹、两发空包弹。朝自己赌空包，有机会继续；朝庄家出拳，这一发就不会扣你的心。选一个试试。",
 	"odds_self_blank": "你押中了空包弹，所以还可以继续。对局里，每打一发，就用已经公开的结果重新算剩几发。",
 	"odds_self_live": "这次是实弹。空包弹比较多，也可能出拳，所以你少一颗心，轮到庄家。心数少的时候，通常别冒这个险。",
 	"odds_dealer_blank": "这次是空包弹，你没有扣心。不过目标是庄家，就算空响，也会把回合交给庄家。",
 	"odds_dealer_live": "庄家少一颗心，现在换他行动。知道下一发是实弹时，选庄家通常比较稳。",
-	"item_magnifier": "放大镜可以看目前枪膛里的这一发。看见实弹，通常就选庄家；看见空包弹，就能安心选自己，多一次行动。",
-	"item_cigarette": "香烟在游戏里恢复一颗心。满心时用不了，少一颗心再用，就不会浪费。",
-	"item_beer": "啤酒可以退掉目前这一发。退出来的弹型双方都看得到，也就能重新算剩下的数量。",
-	"item_saw": "升级卡能把拳套变大，打中时扣两颗心。效果只维持一发，遇到空包弹也会用掉。",
-	"boost_shot": "这次确认是实弹。拿起拳套枪，选朝庄家出拳，看看大拳套和两颗心的变化。",
-	"item_handcuffs": "手铐会让庄家跳过下一回合。先铐住，再把回合交出去，你就能接着操作。",
-	"cuffs_shot": "拿起拳套枪，选朝庄家出拳。注意结果出来后，庄家被跳过，还是你的回合。",
-	"item_phone": "一次性手机会告诉你之后某一发的弹型。它说的是后面的子弹，别把它当成现在这发。",
-	"item_inverter": "极性反转器把当前这发翻转，实弹换成空包弹，空包弹也能换成实弹。可以先查清楚，再决定要不要翻。",
-	"item_medicine": "过期药有一半机会补两颗心，也有一半机会扣一颗心。只剩一颗心时，先把这个风险想清楚。",
-	"items_done": "八件道具都练过了。先看剩弹和手上的心，再想手边道具能帮你确认、改变，还是撑过下一回合。准备好了，就去挑战浣熊庄家吧。"
+	"items_overview": "八件道具都摆在你面前了，限时三十秒。按数字键看说明，再按一次就能用，顺序随你。想直接开局，按开枪键。",
+	"item_magnifier": "放大镜：看枪膛里现在这一发是实弹还是空包弹。",
+	"item_cigarette": "香烟：恢复一颗心，满心时不能用。",
+	"item_beer": "啤酒：退掉现在这一发，双方都看得到它是什么。",
+	"item_saw": "升级卡：下一次出拳变成大拳套，打中扣两颗心，空包弹也会用掉。",
+	"item_handcuffs": "手铐：让庄家跳过下一回合。",
+	"item_phone": "一次性手机：告诉你后面某一发是什么，不是现在这发。",
+	"item_inverter": "极性反转器：把现在这一发的实弹和空包弹互换。",
+	"item_medicine": "过期药：一半机会补两颗心，一半机会扣一颗心。",
+	"items_done": "八件道具都试过了。去挑战浣熊庄家吧。"
 }
+
+## 道具练习的限时（秒）。按真实时间算：看道具说明时整个画面放慢到 1/4，这里不跟着变慢
+## @keyword-en item-lesson-seconds, practice-time-limit
+## @keyword-cn 道具练习限时, 练习时长
+const ITEM_SECONDS := 30.0
 
 ## 课堂编号对应计分板的短标题。
 ## @keyword-en lesson-titles, tutorial-chapters
@@ -47,6 +51,16 @@ var _exit: Button
 var _voice: AudioStreamPlayer
 var _voice_key := ""
 var _leaving := false
+## 道具练习的截止时刻（Time.get_ticks_msec，0 = 不在计时）、是否已经到时、上一次显示的整秒数
+var _item_deadline := 0
+var _item_time_up := false
+var _shown_seconds := -1
+## 道具练习正在等玩家按道具键（到时就直接发一个超时动作把等待放开）
+var _waiting_item := false
+## 玩家按了继续（开枪键）还没被处理：道具演出播放时按下的也记着，演出一结束就生效
+var _next_pending := false
+## 正在道具练习的「看说明、用道具」阶段（到时在这个阶段要显示「时间到」，而不是当作按了继续）
+var _item_loop := false
 
 
 ## 搭建不挡桌面道具的侧栏及独立语音播放器。
@@ -99,6 +113,7 @@ func run(chapter: int) -> bool:
 	active = true
 	gun_allowed = false
 	_leaving = false
+	_next_pending = false
 	chapter_label = TITLES[chapter]
 	_heading.text = "开枪与博弈" if chapter == 1 else "道具练习"
 	_text.text = "正在准备练习桌。"
@@ -124,7 +139,7 @@ func run(chapter: int) -> bool:
 ## @keyword-cn 射击教学, 轮盘概率
 func _teach_shooting() -> void:
 	_heading.text = "开枪与博弈 · 1 / 3"
-	await _prepare([false, true], "", true)
+	await _prepare([false, true], [], true)
 	var result := await _shoot("aim_self", GameState.PLAYER)
 	if result.is_empty() or _leaving:
 		return
@@ -135,7 +150,7 @@ func _teach_shooting() -> void:
 	_heading.text = "开枪与博弈 · 3 / 3"
 	var shuffled := [true, false, false]
 	shuffled.shuffle()
-	await _prepare(shuffled, "", true)
+	await _prepare(shuffled, [], true)
 	result = await _shoot("odds")
 	if result.is_empty() or _leaving:
 		return
@@ -145,45 +160,130 @@ func _teach_shooting() -> void:
 	await _wait_for_next("完成这一篇")
 
 
-## 逐件领取并使用八件道具，补做加倍出拳与跳过回合的练习。
+## 道具练习：八件道具一次摆上桌，限时 ITEM_SECONDS 秒。玩家按数字键看说明（同时念这件道具的一句讲解），再按一次使用，
+## 顺序随意；每用一件就把桌面补回还能接着试的状态。八件都试过、时间到，或者随时按开枪键，就结束教学进入对局。
 ## @keyword-en teach-items, item-exercises
-## @keyword-cn 道具教学, 逐件练习
+## @keyword-cn 道具教学, 自由试用
 func _teach_items() -> void:
-	for i in Items.ALL.size():
-		if _leaving:
-			return
-		var id: String = Items.ALL[i]
-		_heading.text = "道具练习 · %d / %d" % [i + 1, Items.ALL.size()]
-		await _prepare([true, false, true], id)
-		if _leaving:
-			return
-		_speak("item_" + id)
-		var key := int(_host.scene.items[GameState.PLAYER][0].get_meta("slot")) + 1
-		_host._say("按 %d 号键查看%s，再按一次使用。" % [key, Items.display_name(id)])
-		var action := await _wait_for_action("item")
-		if action.is_empty():
-			return
-		var state: GameState = _host.state
+	await _prepare([true, false, true, false, true], Items.ALL)
+	if _leaving:
+		return
+	_speak("items_overview")
+	var state: GameState = _host.state
+	var total := Items.ALL.size()
+	var tried := 0
+	_heading.text = "道具练习 · 已试 0 / %d" % total
+	_next.text = "直接开局（开枪键）"
+	_next.show()
+	_exit.text = "跳过教学（放枪键）"
+	waiting_next = true
+	_host._set_player_input(true)
+	_host._say("限时 %d 秒：按 1-8 号键看道具说明，再按一次使用；按开枪键直接开局。" % int(ITEM_SECONDS))
+	_item_time_up = false
+	_next_pending = false
+	_shown_seconds = -1
+	_item_deadline = Time.get_ticks_msec() + int(ITEM_SECONDS * 1000.0)
+	_item_loop = true
+	while not _leaving and tried < total and not _item_time_up and not _next_pending:
+		_waiting_item = true
+		var action: Dictionary = await _host.player_action
+		_waiting_item = false
+		if _leaving or _next_pending or action["type"] == "tutorial_timeout":
+			break
+		if action["type"] != "item":
+			continue
+		var reason := state.item_block_reason(GameState.PLAYER, action["index"])
+		if reason != "":
+			_host.sfx.play("deny", -8.0)
+			_host._say(reason)
+			continue
+		_host._set_player_input(false)
 		var result := state.use_item(GameState.PLAYER, action["index"])
 		await _host._present_item(result, action["index"])
 		if _leaving:
-			return
-		if id == Items.BOOST or id == Items.HANDCUFFS:
-			await _shoot("boost_shot" if id == Items.BOOST else "cuffs_shot", GameState.DEALER)
-		if _leaving:
-			return
-		if i < Items.ALL.size() - 1:
-			await _wait_for_next("下一件道具")
-	if not _leaving:
+			break
+		tried += 1
+		_heading.text = "道具练习 · 已试 %d / %d" % [tried, total]
+		_restock()
+		if tried < total:
+			_host._set_player_input(true)
+	_item_loop = false
+	waiting_next = false
+	_host._set_player_input(false)
+	_next.hide()
+	_exit.text = "跳过教学"
+	if _next_pending:
+		# 玩家按了直接开局（可能是在最后一件道具的演出里按的），不再停收尾页
+		_next_pending = false
+	elif not _leaving and _item_time_up:
+		_item_deadline = 0
+		_heading.text = "道具练习 · 时间到"
+		_host._say("时间到，开始对局。")
+		await _host._wait(1.2)
+	elif not _leaving and tried == total:
 		_heading.text = "道具练习 · 已完成"
 		_speak("items_done")
-		await _wait_for_next("完成教学")
+		# 收尾这一页也算在限时里：时间到就自动开局
+		await _wait_for_next("开始对局")
+	_item_deadline = 0
+
+
+## 道具练习计时：在计分板上显示剩余秒数和进度条，最后 10 秒每秒滴答一声；
+## 到时如果正在等玩家按道具键，就发一个超时动作放开等待（道具演出播放时到时，演出完再收），停在收尾页就直接开局
+## @keyword-en item-countdown, practice-timeout
+## @keyword-cn 道具练习倒计时, 练习超时
+func _process(_delta: float) -> void:
+	if _item_deadline == 0:
+		return
+	var left := maxf(0.0, (_item_deadline - Time.get_ticks_msec()) / 1000.0)
+	var seconds := ceili(left)
+	if seconds != _shown_seconds:
+		if _shown_seconds != -1 and seconds < 10:
+			_host.sfx.play("tick", -2.0 if seconds <= 3 else -8.0)
+		_shown_seconds = seconds
+	_host.crt.set_turn("道具练习", left, ITEM_SECONDS)
+	if left > 0.0 or _item_time_up:
+		return
+	_item_time_up = true
+	if _waiting_item:
+		_host.player_action.emit({"type": "tutorial_timeout"})
+	elif not _item_loop and waiting_next:
+		_advance()
+
+
+## 道具练习里玩家打开某件道具的说明时，念这件道具的一句讲解；同一件正在念就不重来。
+## @keyword-en explain-item, item-narration
+## @keyword-cn 讲解道具, 道具朗读
+func explain_item(id: String) -> void:
+	var key := "item_" + id
+	if LINES.has(key) and _voice_key != key:
+		_speak(key)
+
+
+## 道具练习里每用掉一件，把桌面补回剩下的道具都能用的状态：香烟还在桌上时心数不能是满的，
+## 枪里少于两发就照开头的弹序重新装上（一次性手机要有「后面那一发」可看）。
+## 心数从满心少两颗开始，过期药只有一瓶，扣一颗也不会扣光。
+## @keyword-en restock-practice, keep-usable
+## @keyword-cn 补回桌面, 保持可用
+func _restock() -> void:
+	var state: GameState = _host.state
+	if Items.CIGARETTE in state.items[GameState.PLAYER] and state.hp[GameState.PLAYER] >= state.max_hp:
+		state.hp[GameState.PLAYER] = state.max_hp - 1
+	if state.remaining() < 2:
+		var shells := [true, false, true, false, true]
+		state.shells.assign(shells)
+		state.pos = 0
+		state.tally_live = shells.count(true)
+		state.tally_blank = shells.count(false)
+		state.known = [{}, {}]
+		state.inverted = {}
+	_host._refresh()
 
 
 ## 用固定或打乱的弹序搭好练习桌，必要时展示弹型数量。
 ## @keyword-en setup-exercise, tutorial-fixture
 ## @keyword-cn 准备练习, 教学弹序
-func _prepare(shells: Array, item: String, show_load := false) -> void:
+func _prepare(shells: Array, item_ids: Array, show_load := false) -> void:
 	if _leaving:
 		return
 	var state: GameState = _host.state
@@ -193,11 +293,11 @@ func _prepare(shells: Array, item: String, show_load := false) -> void:
 	state.tally_live = shells.count(true)
 	state.tally_blank = shells.count(false)
 	scene.reset_round()
-	if item == Items.CIGARETTE or item == Items.MEDICINE:
+	if Items.CIGARETTE in item_ids or Items.MEDICINE in item_ids:
 		state.hp[GameState.PLAYER] -= 2
-	if item != "":
-		state.items[GameState.PLAYER] = [item]
-		await scene.add_items(GameState.PLAYER, [item])
+	if not item_ids.is_empty():
+		state.items[GameState.PLAYER] = item_ids.duplicate()
+		await scene.add_items(GameState.PLAYER, item_ids)
 	_host._refresh()
 	_host.crt.set_turn("教学练习")
 	if not show_load or _leaving:
@@ -222,7 +322,7 @@ func _shoot(line: String, target := -1) -> Dictionary:
 	if _leaving:
 		return {}
 	_speak(line)
-	_host._say("按开枪键拿枪；1-4 号键对准自己，5-8 号键对准庄家；再按开枪键出拳。")
+	_host._say("按放枪键拿枪；1-4 号键对准自己，5-8 号键对准庄家；再按开枪键出拳。")
 	var action := await _wait_for_action("shoot", target)
 	if action.is_empty():
 		return {}
@@ -266,10 +366,9 @@ func _wait_for_next(label: String) -> void:
 	_next.show()
 	_exit.text = "跳过教学（放枪键）"
 	waiting_next = true
-	while not _leaving:
-		var action: Dictionary = await _host.player_action
-		if action["type"] == "tutorial_next":
-			break
+	while not _leaving and not _next_pending:
+		await _host.player_action
+	_next_pending = false
 	waiting_next = false
 	_exit.text = "跳过教学"
 	_next.hide()
@@ -302,6 +401,7 @@ func _replay_voice() -> void:
 ## @keyword-en continue-lesson, tutorial-button
 ## @keyword-cn 继续课堂, 教学按钮
 func _advance() -> void:
+	_next_pending = true
 	_host.player_action.emit({"type": "tutorial_next"})
 
 
@@ -310,6 +410,7 @@ func _advance() -> void:
 ## @keyword-cn 退出课堂, 取消教学
 func _request_exit() -> void:
 	_leaving = true
+	_item_deadline = 0
 	_voice.stop()
 	_host._set_player_input(false)
 	_next.hide()

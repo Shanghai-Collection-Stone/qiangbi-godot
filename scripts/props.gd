@@ -49,43 +49,51 @@ const MATERIALS := {
 	# 赌桌和吊灯
 	"rail": [Color("c4a58a"), 0.63, 0.0, "wood", 0.0],
 	"table_star": [Color(1, 1, 1, 0.92), 0.9, 0.0, "table_star", 0.0],
-	"lamp_shade": [Color("7b8d87"), 0.5, 0.0, "", 0.0],
-	"lamp_inner": [Color("fff6e0"), 0.6, 0.0, "", 0.0],
+	"lamp_inner": [Color("fff0d0"), 0.6, 0.0, "", 0.0],
 	"bulb": [Color(1, 0.93, 0.78), 1.0, 0.0, "", 3.0],
-	# 儿童游戏房
-	"planks": [Color(1, 1, 1), 0.75, 0.0, "planks", 0.0],
-	"wallpaper": [Color(1, 1, 1), 0.9, 0.0, "wallpaper", 0.0],
-	"leaf_green": [Color("455f4e"), 0.8, 0.0, "", 0.0],
-	"wainscot": [Color("76928c"), 0.7, 0.0, "", 0.0],
-	"paint_white": [Color("e2d9c9"), 0.6, 0.0, "", 0.0],
-	"ceiling": [Color("e9e3d8"), 0.9, 0.0, "", 0.0],
+	# 蒂凡尼灯罩的彩色玻璃：不受光照、颜色乘到 1 以上，在柔光里发亮
+	"tiffany": [Color(1.5, 1.3, 1.1), 1.0, 0.0, "tiffany", 1.0],
+	# 暖色书房
+	"planks": [Color("8a6a52"), 0.75, 0.0, "planks", 0.0],
+	"ceiling": [Color("4a3226"), 0.8, 0.0, "wood", 0.0],
+	"wood_dark": [Color("6e4a36"), 0.55, 0.0, "wood", 0.0],
+	"damask": [Color.WHITE, 0.9, 0.0, "damask", 0.0],
+	"velvet": [Color("2b4a36"), 0.95, 0.0, "", 0.0],
 	"sky": [Color(1, 1, 1), 1.0, 0.0, "sky", 1.0],
-	"curtain": [Color("a4997e"), 0.95, 0.0, "", 0.0],
-	"poster": [Color(1, 1, 1), 0.9, 0.0, "poster", 0.0],
-	"toy_red": [Color("a45545"), 0.45, 0.0, "", 0.0],
-	"toy_yellow": [Color("c8a568"), 0.45, 0.0, "", 0.0],
-	"toy_blue": [Color("556d79"), 0.45, 0.0, "", 0.0],
-	"toy_green": [Color("5fd068"), 0.45, 0.0, "", 0.0],
-	"toy_purple": [Color("a77bff"), 0.45, 0.0, "", 0.0],
-	"toy_pink": [Color("ff9ec4"), 0.45, 0.0, "", 0.0],
+	"poster": [Color(1, 1, 1), 0.7, 0.0, "poster", 0.0],
+	"book_red": [Color("7a2a22"), 0.6, 0.0, "", 0.0],
+	"book_green": [Color("2f5a3c"), 0.6, 0.0, "", 0.0],
+	"book_brown": [Color("6b4528"), 0.6, 0.0, "", 0.0],
+	"book_navy": [Color("2b3550"), 0.6, 0.0, "", 0.0],
+	"book_cream": [Color("c9b48a"), 0.7, 0.0, "", 0.0],
+	"ivy": [Color("4f7a35"), 0.6, 0.0, "", 0.0],
+	"chess": [Color.WHITE, 0.4, 0.0, "chess", 0.0],
+	"chess_white": [Color("e9dcc0"), 0.4, 0.0, "", 0.0],
+	"chess_black": [Color("2a1d16"), 0.35, 0.0, "", 0.0],
+	"rug_red": [Color("7c2b24"), 0.95, 0.0, "", 0.0],
+	"pot": [Color("a4553a"), 0.6, 0.0, "", 0.0],
 	"glove_leather": [Color("a43f39"), 0.61, 0.0, "", 0.0],
 	"glove_trim": [Color("71342d"), 0.72, 0.0, "", 0.0],
 	"boost_card": [Color.WHITE, 0.85, 0.0, "boost_card", 0.0],
-	# 浣熊庄家
-	"raccoon_mask": [Color("403b38"), 0.95, 0.0, "fur", 0.0],
-	"vest": [Color("344e49"), 0.90, 0.0, "cloth", 0.0],
-	"shirt": [Color("bcb2a0"), 0.95, 0.0, "", 0.0],
-	"fur": [Color("887d70"), 0.95, 0.0, "fur", 0.0],
-	"fur_light": [Color("d1c7ad"), 0.95, 0.0, "fur", 0.0],
-	"nose": [Color("3d2214"), 0.25, 0.0, "", 0.0],
-	"bear_eye": [Color("120c08"), 0.1, 0.0, "", 0.0],
+	# 浣熊庄家：本体来自图生 3D 模型，boss_* 的贴图和同名加 _n 的法线贴图由 art/blender/build_dealer.py 烘焙。
+	# 颜色比白色略暗，房间灯光下白衬衣和白毛才不会过曝；boss_shirt 是肩头和肘部圆球的纯色
+	"boss_head": [Color("dedbd7"), 0.85, 0.0, "boss_head", 0.0],
+	"boss_body": [Color("cfccc8"), 0.85, 0.0, "boss_body", 0.0],
+	"boss_arms": [Color("cfccc8"), 0.85, 0.0, "boss_arms", 0.0],
+	"boss_shirt": [Color("b3b0ac"), 0.9, 0.0, "", 0.0],
 	"blush": [Color("ff9aa8"), 0.9, 0.0, "", 0.0],
-	"chair_fabric": [Color("4f625d"), 0.9, 0.0, "", 0.0],
+	"chair_leather": [Color("7b2a25"), 0.42, 0.0, "", 0.0],
+	"chair_wood": [Color("6b4a37"), 0.55, 0.0, "wood", 0.0],
 	"hat": [Color(0.32, 0.32, 0.38), 0.6, 0.0, "cloth", 0.0],
 	"pirate_navy": [Color("2f3a6e"), 0.7, 0.0, "", 0.0],
 	"glass": [Color(0.78, 0.92, 1.0, 0.3), 0.05, 0.0, "", 0.0],
 	"panel_glow": [Color("66f2ff"), 1.0, 0.0, "", 1.5],
 }
+
+## 浣熊身上受击时一起泛红的材质
+## @keyword-en dealer-skin-keys, hit-tint
+## @keyword-cn 庄家皮肤材质, 受击变色
+const DEALER_SKIN := ["boss_head", "boss_body", "boss_arms"]
 
 static var _cache := {}
 
@@ -162,6 +170,10 @@ static func material(key: String, smooth_textures := false) -> StandardMaterial3
 				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 		else:
 			m = mat(spec[0], spec[1], spec[2], pixel_texture(tex_name) if tex_name != "" else null)
+			# 同名加 _n 的法线贴图存在就一并用上
+			if tex_name != "" and ResourceLoader.exists(TEXTURE_DIR + tex_name + "_n.png"):
+				m.normal_enabled = true
+				m.normal_texture = pixel_texture(tex_name + "_n")
 		if key in ["slot", "table_star"]:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		elif key == "glass":
@@ -328,11 +340,19 @@ static func item(id: String) -> Node3D:
 	return model("items/" + id, {}, true)
 
 
-## 浣熊庄家：椅子、身体、头、眼睛高光、持枪手臂、铜胸针和独立怀表。
-## fur / pupil 是这个实例自己的材质，场景会改它们的颜色做受击和回合提示。
+## 让浣熊全身泛出 color，amount 是混合比例（0 = 恢复本来的颜色）。浣熊的材质只有庄家在用，直接改缓存里的那份
+## @keyword-cn 庄家泛色, 受击变色
+## @keyword-en dealer-tint, hit-tint
+static func set_dealer_tint(color: Color, amount: float) -> void:
+	for key: String in DEALER_SKIN:
+		material(key, true).albedo_color = (MATERIALS[key][0] as Color).lerp(color, amount)
+
+
+## 浣熊庄家：红皮椅、身体、头、眼睛高光、持枪手臂、五角星的定位点和独立怀表。
+## pupil 是这个实例自己的材质，场景会改它的颜色做回合提示。
 ## @keyword-cn 行刑人, 庄家模型
 ## @keyword-en dealer, dealer-model
-static func dealer(fur: Material, pupil: Material) -> Node3D:
-	var d := model("dealer", {"fur": fur, "pupil": pupil})
+static func dealer(pupil: Material) -> Node3D:
+	var d := model("dealer", {"pupil": pupil}, true)
 	d.name = "Dealer"
 	return d

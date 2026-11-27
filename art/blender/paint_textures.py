@@ -1,4 +1,4 @@
-"""程序绘制儿童风格的像素贴图（不需要原图）：熊的绒毛、墙纸、木地板、窗外的天空、彩虹海报、桌面星星贴花。
+"""程序绘制贴图（不需要原图）：书房的暗纹墙纸、窗外的树林、金框油画、蒂凡尼彩色玻璃、棋盘，以及木地板、桌面星星贴花、升级卡图案。
 
 直接写到 art/textures/<名字>.png。和 process_textures.py 一样用 Blender 自带的 Python（numpy）运行：
 ``blender -b --factory-startup --python art/blender/paint_textures.py``。
@@ -133,38 +133,28 @@ def paint(img, mask, color, alpha=1.0):
     img[mask, 3] = alpha
 
 
-def paint_fur():
-    """熊的绒毛（64×64，可平铺）：接近白色的底，材质颜色负责染成棕色或奶油色；
-    两层噪声做出起伏，再撒上一些竖着的短毛簇（暗的一笔 + 亮的一笔）。
-    @keyword-en fur-texture, plush
-    @keyword-cn 绒毛贴图, 毛绒
-    """
-    w = h = 64
-    base = 0.86 + 0.08 * (tile_noise(w, h, 8, 1) - 0.5) + 0.06 * (tile_noise(w, h, 16, 2) - 0.5)
-    rng = np.random.default_rng(3)
-    for _ in range(170):
-        x, y = rng.integers(0, w), rng.integers(0, h)
-        length = rng.integers(2, 5)
-        shade = 0.72 if rng.random() < 0.6 else 1.0
-        dx = rng.choice([-1, 0, 0, 1])
-        for k in range(length):
-            base[(y + k) % h, (x + (dx if k == length - 1 else 0)) % w] = shade
-    img = canvas(w, h, rgb("#ffffff"))
-    img[..., :3] = base[..., None] * np.array([1.0, 0.98, 0.95], dtype=np.float32)
-    save_png(img, "fur")
-
-
-
-def paint_wallpaper():
-    """暖灰砂浆墙面像素贴图，低对比细纹可无缝平铺。
-    @keyword-en wallpaper, plaster-texture
-    @keyword-cn 墙纸, 砂浆墙面
+def paint_damask():
+    """书房墙纸（128×128，可平铺）：墨绿底上一层织物的明暗起伏，菱形格线交点处一朵四瓣暗金小花，对比很低。
+    @keyword-en damask-wallpaper, study-wall
+    @keyword-cn 暗纹墙纸, 书房墙面
     """
     w = h = 128
-    img = canvas(w, h, rgb("#c8bcaa"))
-    grain = tile_noise(w, h, 8, 16) * 0.65 + tile_noise(w, h, 32, 8) * 0.35
-    img[..., :3] *= (0.94 + grain[..., None] * 0.12)
-    save_png(img, "wallpaper")
+    img = canvas(w, h, rgb("#2c4434"))
+    weave = tile_noise(w, h, 16, 41) * 0.6 + tile_noise(w, h, 64, 42) * 0.4
+    img[..., :3] *= (0.86 + 0.24 * weave[..., None])
+    gold = rgb("#7d6a3f")
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    # 两组斜线组成的菱形格，线宽一像素出头
+    for direction in (1, -1):
+        d = np.mod(xx * direction + yy, 64.0)
+        line = np.clip(1.4 - np.minimum(d, 64.0 - d), 0.0, 1.0)[..., None] * 0.22
+        img[..., :3] = img[..., :3] * (1 - line) + gold * line
+    for cx, cy in ((32, 0), (96, 0), (0, 32), (64, 32), (128, 32), (32, 64), (96, 64), (0, 96), (64, 96), (128, 96),
+                   (32, 128), (96, 128), (64, 0), (0, 0), (0, 64), (64, 64)):
+        for turn in (0.0, math.pi / 4):
+            petals = polygon_mask(w, h, star_points(cx, cy, 9, 3, spikes=4, turn=turn))
+            img[petals, :3] = img[petals, :3] * 0.72 + gold * 0.28
+    save_png(img, "damask")
 
 
 def paint_planks():
@@ -195,36 +185,123 @@ def paint_planks():
 
 
 def paint_sky():
-    """绘制灰蓝天光与远山剪影，供窗户自发光材质使用。
-    @keyword-en window-sky, distant-hills
-    @keyword-cn 窗外天空, 远山剪影
+    """窗外的景色（200×256）：上方淡蓝的天空、左上角一团阳光，地平线上淡淡的远树和一座尖塔，
+    两边是被阳光照亮的大树，底下一排树篱。窗户用自发光材质直接显示它。
+    @keyword-en window-view, sunlit-trees
+    @keyword-cn 窗外景色, 阳光树林
     """
-    w = h = 64
+    w, h = 200, 256
+    rng = np.random.default_rng(31)
     t = (np.arange(h, dtype=np.float32) / (h - 1))[:, None, None]
-    img = canvas(w, h, rgb("#dbe0d8"))
-    img[..., :3] = rgb("#8baec2") * (1 - t) + rgb("#dbe0d8") * t
-    paint(img, polygon_mask(w, h, [(0, 48), (13, 39), (22, 43), (37, 33), (49, 43), (64, 38), (64, 64), (0, 64)]),
-          rgb("#9aaea5"))
+    img = canvas(w, h, rgb("#ffffff"))
+    img[..., :3] = rgb("#9cc6e6") * (1 - t) + rgb("#f2ead0") * t
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    glow = np.exp(-((xx - 30) ** 2 + (yy - 20) ** 2) / (2 * 55.0 ** 2))[..., None]
+    img[..., :3] = img[..., :3] * (1 - glow * 0.7) + rgb("#fff4c8") * glow * 0.7
+    horizon = 150
+    # 远处的尖塔和一排灰绿色的远树
+    paint(img, polygon_mask(w, h, [(118, horizon), (118, 96), (112, 96), (124, 62), (136, 96), (130, 96), (130, horizon)]),
+          rgb("#b7bcc0"))
+    paint(img, polygon_mask(w, h, [(106, horizon), (106, 112), (100, 112), (110, 92), (120, 112), (114, 112), (114, horizon)]),
+          rgb("#c2c5c4"))
+    for k in range(26):
+        cx = k * 8 + rng.uniform(-3, 3)
+        paint(img, disc_mask(w, h, cx, horizon - rng.uniform(0, 10), rng.uniform(8, 14), rng.uniform(7, 11)),
+              rgb("#9fb092"))
+    img[horizon:, :, :3] = rgb("#8fa36f")
+
+    def tree(cx, cy, radius, dark, mid, light, count):
+        for color, spread, size, n in ((dark, 0.55, (0.14, 0.24), count), (mid, 0.45, (0.12, 0.2), count),
+                                       (light, 0.35, (0.08, 0.15), count // 2)):
+            for _ in range(n):
+                ax = cx + rng.normal(0, radius * spread) - (radius * 0.2 if color is light else 0.0)
+                ay = cy + rng.normal(0, radius * spread * 0.8) - (radius * 0.2 if color is light else 0.0)
+                r = rng.uniform(*size) * radius
+                paint(img, disc_mask(w, h, ax, ay, r, r * 0.85), color)
+
+    paint(img, polygon_mask(w, h, [(171, 256), (175, 110), (183, 110), (187, 256)]), rgb("#5a4632"))
+    paint(img, polygon_mask(w, h, [(176, 150), (150, 118), (154, 114), (180, 140)]), rgb("#5a4632"))
+    tree(172, 62, 58, rgb("#3f6e36"), rgb("#5f9443"), rgb("#9cc862"), 55)
+    paint(img, polygon_mask(w, h, [(12, 256), (16, 140), (24, 140), (28, 256)]), rgb("#5a4632"))
+    tree(14, 112, 46, rgb("#3a6633"), rgb("#578c40"), rgb("#93c05c"), 45)
+    for k in range(20):
+        paint(img, disc_mask(w, h, k * 11 + rng.uniform(-4, 4), 226 + rng.uniform(-6, 6), rng.uniform(12, 18),
+                             rng.uniform(9, 13)), rgb("#4d7c3b" if k % 2 else "#5e8e45"))
+    img[245:, :, :3] = rgb("#47703a")
     save_png(img, "sky")
 
 
 def paint_poster():
-    """绘制米白衬纸上的灰绿山景，远山、前景和落日只用少量色块。
-    @keyword-en landscape-print, wall-art
-    @keyword-cn 山景印刷画, 墙面装饰
+    """椅子后面的油画（192×128）：暖金色的黄昏天空、淡淡的落日，几层墨绿山丘和一棵树，四周压暗像旧清漆。
+    @keyword-en oil-painting, golden-landscape
+    @keyword-cn 油画, 金色风景
     """
-    w, h = 96, 144
-    img = canvas(w, h, rgb("#ddd0b8"))
-    art = canvas(76, 114, rgb("#b7b5a4"))
-    paint(art, disc_mask(76, 114, 53, 34, 13), rgb("#b78057"))
-    paint(art, polygon_mask(76, 114, [(0, 80), (23, 52), (35, 69), (54, 47), (76, 74), (76, 114), (0, 114)]),
-          rgb("#7c9290"))
-    paint(art, polygon_mask(76, 114, [(0, 93), (19, 72), (40, 88), (61, 65), (76, 76), (76, 114), (0, 114)]),
-          rgb("#53675b"))
-    paint(art, polygon_mask(76, 114, [(0, 111), (31, 96), (57, 102), (76, 91), (76, 114), (0, 114)]),
-          rgb("#3f5250"))
-    img[12:126, 10:86] = art
+    w, h = 192, 128
+    rng = np.random.default_rng(37)
+    t = (np.arange(h, dtype=np.float32) / (h - 1))[:, None, None]
+    img = canvas(w, h, rgb("#ffffff"))
+    img[..., :3] = rgb("#c99a4e") * (1 - t) + rgb("#f0d49a") * t
+    paint(img, disc_mask(w, h, 128, 58, 13), rgb("#f7e3b2"))
+    paint(img, polygon_mask(w, h, [(0, 78), (38, 58), (72, 70), (110, 54), (150, 66), (192, 56), (192, 128), (0, 128)]),
+          rgb("#6f7d4f"))
+    paint(img, polygon_mask(w, h, [(0, 94), (44, 78), (96, 92), (140, 80), (192, 90), (192, 128), (0, 128)]),
+          rgb("#4b5d38"))
+    paint(img, polygon_mask(w, h, [(0, 112), (60, 98), (120, 110), (192, 102), (192, 128), (0, 128)]), rgb("#33452a"))
+    paint(img, polygon_mask(w, h, [(52, 104), (54, 72), (58, 72), (60, 104)]), rgb("#2b2418"))
+    for _ in range(14):
+        paint(img, disc_mask(w, h, 56 + rng.normal(0, 9), 64 + rng.normal(0, 7), rng.uniform(5, 9)), rgb("#3a4e2c"))
+    strokes = tile_noise(w, h, 24, 38)[..., None]
+    img[..., :3] *= 0.9 + 0.2 * strokes
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    vignette = (((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)[..., None]
+    img[..., :3] *= np.clip(1.08 - 0.45 * vignette, 0.4, 1.0)
     save_png(img, "poster")
+
+
+def paint_tiffany():
+    """蒂凡尼灯罩的彩色玻璃（128×128，左右可平铺）：不规则的玻璃块，底边一圈红橙、中间琥珀和蜜黄、顶上一圈绿叶色，
+    玻璃块之间是深色的铅条。灯罩用车削网格，横向绕一圈、纵向从下沿到顶。
+    @keyword-en tiffany-glass, stained-glass
+    @keyword-cn 蒂凡尼玻璃, 彩色玻璃
+    """
+    w = h = 128
+    rng = np.random.default_rng(43)
+    seeds = rng.random((70, 2)) * np.array([w, h])
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    best = np.full((h, w), 1e9, dtype=np.float32)
+    second = np.full((h, w), 1e9, dtype=np.float32)
+    owner = np.zeros((h, w), dtype=np.int32)
+    for k, (sx, sy) in enumerate(seeds):
+        for shift in (-w, 0, w):
+            d = np.hypot(xx - sx - shift, (yy - sy) * 1.3)
+            closer = d < best
+            second = np.where(closer, best, np.minimum(second, d))
+            owner = np.where(closer, k, owner)
+            best = np.where(closer, d, best)
+    bands = [(0.0, 0.2, ("#b8432c", "#d9692f", "#c4552a")), (0.2, 0.78, ("#e0a040", "#f2c460", "#d98a34", "#eab352")),
+             (0.78, 1.01, ("#6f8f3a", "#8aa64a", "#5a7a34"))]
+    img = canvas(w, h, rgb("#000000"))
+    for k, (sx, sy) in enumerate(seeds):
+        v = 1.0 - sy / h
+        palette = next(colors for lo, hi, colors in bands if lo <= v < hi)
+        img[owner == k, :3] = rgb(palette[rng.integers(0, len(palette))]) * rng.uniform(0.9, 1.08)
+    lead = (second - best) < 1.2
+    img[lead, :3] = rgb("#3a2a1a")
+    save_png(img, "tiffany")
+
+
+def paint_chess():
+    """书架上斜靠的棋盘（128×128）：八乘八的奶油色和深棕色方格，外面一圈木色边框。
+    @keyword-en chessboard, checker-texture
+    @keyword-cn 棋盘, 方格贴图
+    """
+    w = h = 128
+    img = canvas(w, h, rgb("#6e4a36"))
+    for row in range(8):
+        for col in range(8):
+            color = rgb("#e8d9b5") if (row + col) % 2 == 0 else rgb("#5a3a26")
+            img[8 + row * 14:8 + (row + 1) * 14, 8 + col * 14:8 + (col + 1) * 14, :3] = color
+    save_png(img, "chess")
 
 
 def paint_table_star():
@@ -279,11 +356,12 @@ def main():
     @keyword-cn 绘制全部, 程序贴图
     """
     os.makedirs(OUT_DIR, exist_ok=True)
-    paint_fur()
-    paint_wallpaper()
+    paint_damask()
     paint_planks()
     paint_sky()
     paint_poster()
+    paint_tiffany()
+    paint_chess()
     paint_table_star()
     paint_boost_card()
 

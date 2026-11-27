@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ctghykc5gwcur"
-path="res://.godot/imported/wallpaper.png-ee6ee9a6133612048bb629d61a8abb8c.ctex"
+uid="uid://3ge7emvr2fk4"
+path="res://.godot/imported/chess.png-24d5d125f113442ed1f4976d73602b42.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/textures/wallpaper.png"
-dest_files=["res://.godot/imported/wallpaper.png-ee6ee9a6133612048bb629d61a8abb8c.ctex"]
+source_file="res://art/textures/chess.png"
+dest_files=["res://.godot/imported/chess.png-24d5d125f113442ed1f4976d73602b42.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -14,10 +14,14 @@ signal info_changed
 ## @keyword-en terminal-settings, ops-info
 ## @keyword-cn 终端设置, 运维端信息
 const SETTING_OPS_URL := "terminal/ops_info_url"
-## 项目设置：终端密钥（请求头 X-Sign-Secret），环境变量 GAME_SIGN_SECRET 优先。
+## 项目设置：终端密钥（请求头 X-Sign-Secret），环境变量 GAME_SIGN_SECRET 优先，都为空时用打包进去的密钥文件。
 ## @keyword-en terminal-settings, sign-secret
 ## @keyword-cn 终端设置, 终端密钥
 const SETTING_SECRET := "terminal/sign_secret"
+## 随游戏包编译进去的密钥文件（本机文件，不进仓库）。
+## @keyword-en sign-secret, bundled-secret
+## @keyword-cn 终端密钥, 内置密钥
+const SECRET_SCRIPT := "res://scripts/terminal/sign_secret.gd"
 ## 项目设置：本游戏在后台的游戏编码（默认 bearwheel），优先于运维端「关联游戏」下发的 game_code；留空则跟随运维端。
 ## @keyword-en terminal-settings, game-code
 ## @keyword-cn 终端设置, 游戏编码
@@ -190,6 +194,20 @@ func _api(path: String) -> String:
 	return base_url + API_PREFIX + path
 
 
+## 终端密钥：环境变量 GAME_SIGN_SECRET → 项目设置 terminal/sign_secret → 打包进去的密钥文件，取第一个非空值。
+## @keyword-en sign-secret, bundled-secret
+## @keyword-cn 终端密钥, 内置密钥
+func _secret() -> String:
+	var secret := OS.get_environment("GAME_SIGN_SECRET").strip_edges()
+	if secret.is_empty():
+		secret = _setting(SETTING_SECRET, "")
+	if secret.is_empty() and ResourceLoader.exists(SECRET_SCRIPT):
+		var bundled: Variant = load(SECRET_SCRIPT)
+		if bundled is Script:
+			secret = str((bundled as Script).get_script_constant_map().get("VALUE", "")).strip_edges()
+	return secret
+
+
 ## 读取字符串项目设置。
 ## @keyword-en terminal-settings
 ## @keyword-cn 终端设置
@@ -206,8 +224,7 @@ func _request(method: int, url: String, body: Dictionary, signed := true) -> Dic
 	add_child(http)
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if signed:
-		var secret := OS.get_environment("GAME_SIGN_SECRET")
-		headers.append("X-Sign-Secret: " + (secret if not secret.is_empty() else _setting(SETTING_SECRET, "")))
+		headers.append("X-Sign-Secret: " + _secret())
 	var payload := "" if method == HTTPClient.METHOD_GET else JSON.stringify(body)
 	var reply := {"ok": false, "code": CODE_NETWORK, "message": "网络连接失败。", "data": null}
 	if http.request(url, headers, method, payload) == OK:

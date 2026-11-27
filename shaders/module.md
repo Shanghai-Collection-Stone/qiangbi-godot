@@ -11,7 +11,7 @@ shaders · 着色器
 ## 文件清单 (File List)
 
 - `post.gdshader` — 高清三维画面的连续色调后期；混合受击色差、暖色、暗角、闪光和低生命色边。挂在 `main.gd` 的 SubViewportContainer 上。
-- `light_cone.gdshader` — spatial 加色光锥，GL Compatibility 下代替体积雾。挂在 `table_scene.gd` 的吊灯下。
+- `light_cone.gdshader` — spatial 加色光锥，GL Compatibility 下代替体积雾。挂在 `table_scene.gd` 的吊灯下，窗户斜照进来的那道光柱也用它。
 - `hit_overlay.gdshader` — canvas_item 屏幕金星：玩家中弹时画面四周一颗颗冒出来、一闪一闪的四角星。挂在 `main.gd` 的 HitOverlay 上。
 
 ## 函数清单 (Function List)

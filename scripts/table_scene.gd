@@ -30,11 +30,11 @@ const CAMERA_TARGET := Vector3(0, 0.28, -0.5)
 ## 庄家头部的基准位置
 ## @keyword-en head-position, table-scene
 ## @keyword-cn 头部位置, 场景演出
-const HEAD_POS := Vector3(0, 1.0, -1.2)
+const HEAD_POS := Vector3(0, 0.793, -1.208)
 ## 庄家两侧肩关节的基准位置
 ## @keyword-en shoulder-anchors, table-scene
 ## @keyword-cn 肩部锚点, 场景演出
-const SHOULDERS := [Vector3(-0.36, 0.62, -1.28), Vector3(0.36, 0.62, -1.28)]
+const SHOULDERS := [Vector3(-0.297, 0.388, -1.274), Vector3(0.297, 0.388, -1.274)]
 ## 庄家双手平放桌面的默认位置
 ## @keyword-en hand-rest, table-scene
 ## @keyword-cn 平放双手, 场景演出
@@ -78,11 +78,11 @@ const GUN_DOCK_LIFT := 0.31
 ## 庄家的手臂：上臂、前臂长度和肘部弯曲方向（和 art/blender/build_dealer.py 一致）
 ## @keyword-cn 手臂长度, 肘部方向
 ## @keyword-en arm-length, elbow-pole
-const UPPER_ARM := 0.48
+const UPPER_ARM := 0.33
 ## 庄家前臂在解析手臂求解中的长度
 ## @keyword-en forearm-length, table-scene
 ## @keyword-cn 前臂长度, 场景演出
-const FOREARM := 0.5
+const FOREARM := 0.30
 ## 控制两侧肘部向下向外弯曲的方向
 ## @keyword-en elbow-poles, table-scene
 ## @keyword-cn 肘部方向, 场景演出
@@ -90,11 +90,23 @@ const ELBOW_POLES := [Vector3(-0.8, -1.0, -0.25), Vector3(0.8, -1.0, -0.25)]
 ## 前臂接到手上的位置：张开的手、握拳的手（各自本地坐标）
 ## @keyword-en open-wrist, table-scene
 ## @keyword-cn 张手腕点, 场景演出
-const OPEN_WRIST := Vector3(0, 0.025, -0.06)
+const OPEN_WRIST := Vector3(0, 0.037, -0.085)
+## 做手势时两边手肘往外、往前抬的方向：双爪凑到胸前时手臂从身体外侧绕过来，不从马甲里穿过去
+## @keyword-en gesture-poles, table-scene
+## @keyword-cn 手势肘部方向, 场景演出
+const GESTURE_POLES := [Vector3(-1.0, -0.3, 0.7), Vector3(1.0, -0.3, 0.7)]
+## 第二局搓爪子时两只爪子在胸前凑到一起的位置（在肚子前面、桌沿上方）
+## @keyword-en rub-points, table-scene
+## @keyword-cn 搓爪位置, 场景演出
+const RUB_POINTS := [Vector3(-0.085, 0.10, -0.69), Vector3(0.085, 0.11, -0.69)]
+## 第三局掏怀表时右爪停在马甲口袋前面的位置
+## @keyword-en watch-pocket, table-scene
+## @keyword-cn 怀表口袋, 场景演出
+const WATCH_POCKET := Vector3(0.2, 0.30, -0.90)
 ## 握拳爪子时前臂末端的局部坐标
 ## @keyword-en fist-wrist, table-scene
 ## @keyword-cn 握拳腕点, 场景演出
-const FIST_WRIST := Vector3(0, -0.085, -0.062)
+const FIST_WRIST := Vector3(0, -0.113, 0.009)
 ## 拳套枪上的关键点（枪本地坐标）：托底板中心、手枪握把中心和轴向、前段枪管握持点
 ## @keyword-cn 枪托位置, 握把位置
 ## @keyword-en gun-butt, grip-point
@@ -139,13 +151,17 @@ const LIGHT_CONE_SHADER := preload("res://shaders/light_cone.gdshader")
 ## 窗外照进来的日光（窗户在 art/blender/build_room.py 的 WINDOW_CENTER）
 ## @keyword-cn 窗户日光, 日光
 ## @keyword-en window-light, daylight
-const WINDOW_LIGHT_POS := Vector3(-1.25, 0.95, -2.2)
+const WINDOW_LIGHT_POS := Vector3(-1.5, 1.05, -2.25)
+## 书房两盏蒂凡尼吊灯灯罩的位置（和 art/blender/build_room.py 的 TIFFANY 一致），各放一盏琥珀色的暖光
+## @keyword-cn 蒂凡尼灯光, 吊灯暖光
+## @keyword-en tiffany-lights, amber-lamps
+const TIFFANY_LIGHTS := [Vector3(-1.45, 1.36, -1.95), Vector3(1.45, 1.36, -1.95)]
 ## 每局的庄家状态与开局动作说明。
 ## @keyword-en dealer-round-style, round-gesture
 ## @keyword-cn 庄家局名, 回合动作
 const FORM_STYLE := {
 	1: {"name": "致意", "line": "庄家向你点了点头。"},
-	2: {"name": "挽袖", "line": "庄家挽起袖子。"},
+	2: {"name": "搓爪", "line": "庄家搓了搓爪子。"},
 	3: {"name": "怀表", "line": "庄家把怀表轻轻扣在桌上。"},
 }
 
@@ -193,8 +209,6 @@ var _holding := false
 var _grips := ["grip", "pump"]
 var _grips_from := ["grip", "pump"]
 var _grip_blend := 1.0
-var _fur: StandardMaterial3D
-var _fur_color: Color
 var _pupil: StandardMaterial3D
 var _lamp: SpotLight3D
 var _lamp_pivot: Node3D
@@ -231,8 +245,23 @@ var _chair: Node3D
 var _chair_home: Vector3
 var _chair_slide := 0.0
 var _watch: Node3D
-var _sleeves: Array[MeshInstance3D] = []
 var _nod := 0.0
+## 手肘从平时的方向转到 GESTURE_POLES 的程度（0..1，做手势时补间）
+var _gesture_pole := 0.0
+## 笑的程度（0..1）：推动头部模型的 Smile 变形，眼睛高光跟着眯小
+var _smile := 0.0:
+	set(v):
+		_smile = v
+		if _head_mesh and _smile_shape >= 0:
+			_head_mesh.set_blend_shape_value(_smile_shape, v)
+		for glint in _glints:
+			glint.scale = Vector3.ONE * (1.0 - 0.35 * v)
+## 憋笑的抖动幅度（0..1）：头一点一点、肩膀跟着颤
+var _chuckle := 0.0
+var _laugh_tween: Tween
+var _head_mesh: MeshInstance3D
+var _smile_shape := -1
+var _glints: Array[Node3D] = []
 var _brooch_tilt := 0.0
 ## 躯干后仰角（弧度，正 = 往后仰，负 = 往前栽）；跟着躯干走的两个肩膀位置（每帧更新）
 var _lean := 0.0
@@ -295,9 +324,11 @@ func _process(delta: float) -> void:
 	var lean := _lean_transform()
 	for i in 2:
 		_shoulders[i] = lean * (SHOULDERS[i] as Vector3)
-	_head.position = lean * (HEAD_POS + Vector3(sin(_time * 0.9) * 0.01, sin(_time * 1.3) * 0.008, -_head_kick * 0.12))
-	_head.rotation = Vector3(-_lean - _head_kick * 0.6 + _nod + sin(_time * 0.7) * 0.03, sin(_time * 0.4) * 0.06,
-		sin(_time * 0.6) * 0.04)
+	var giggle := sin(_time * 21.0) * _chuckle
+	_head.position = lean * (HEAD_POS + Vector3(sin(_time * 0.9) * 0.01, sin(_time * 1.3) * 0.008 + absf(giggle) * 0.01,
+		-_head_kick * 0.12))
+	_head.rotation = Vector3(-_lean - _head_kick * 0.6 + _nod + sin(_time * 0.7) * 0.03 + giggle * 0.05 - _chuckle * 0.08,
+		sin(_time * 0.4) * 0.06, sin(_time * 0.6) * 0.04 + _chuckle * 0.06)
 	_place_dealer_parts(lean)
 	for i in 2:
 		var wrist: Vector3
@@ -309,11 +340,11 @@ func _process(delta: float) -> void:
 			hands[i].position = t.origin
 			wrist = t * FIST_WRIST
 		else:
-			wrist = hands[i].position + OPEN_WRIST
+			wrist = hands[i].transform * OPEN_WRIST
 		_solve_arm(i, wrist)
 	_dizzy.visible = _dizzy_amount > 0.01
 	if _dizzy.visible:
-		_dizzy.position = _head.position + Vector3(0, 0.38, 0.05)
+		_dizzy.position = _head.position + Vector3(0, 0.36, 0.05)
 		_dizzy.rotation = Vector3(0.25, _time * 3.0, 0)
 		_dizzy.scale = Vector3.ONE * _dizzy_amount
 
@@ -343,21 +374,21 @@ func fit_aspect(aspect: float) -> void:
 
 # ---------------------------------------------------------------- 搭建场景
 
-## 天蓝色背景、明亮的暖色环境光、不加雾，自发光物体带一点柔光
+## 暖棕色背景、琥珀色的环境光、不加雾，灯罩、灯泡和枪口火光带一点柔光
 ## @keyword-cn 环境设置, 柔光
 ## @keyword-en world-environment, glow-bloom
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("a7b6b7")
+	env.background_color = Color("2a1d14")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(1.0, 0.98, 0.94)
-	env.ambient_light_energy = 0.46
+	env.ambient_light_color = Color(1.0, 0.86, 0.68)
+	env.ambient_light_energy = 0.44
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.95
-	# 灯泡、枪口火光、窗外的天空这些自发光的东西带一圈淡淡的柔光
+	env.tonemap_exposure = 1.0
+	# 蒂凡尼灯罩、灯泡、枪口火光这些亮过 1 的东西带一圈柔光
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.45
 	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
@@ -366,24 +397,56 @@ func _build_environment() -> void:
 	add_child(world_env)
 
 
-## 日光桌游室：窗光、暖色补光、房间和陈设模型。
+## 暖色书房：窗口的午后阳光和一道斜照进来的光柱、两盏蒂凡尼吊灯的琥珀光、暖色补光，加上房间模型。
 ## @keyword-cn 房间模型, 补光
 ## @keyword-en room-model, fill-light
 func _build_room() -> void:
 	add_child(Props.model("room"))
 	var window := OmniLight3D.new()
-	window.light_color = Color(0.85, 0.93, 1.0)
-	window.light_energy = 1.0
-	window.omni_range = 3.6
+	window.light_color = Color(1.0, 0.88, 0.66)
+	window.light_energy = 1.5
+	window.omni_range = 4.5
 	window.position = WINDOW_LIGHT_POS
 	add_child(window)
+	for at: Vector3 in TIFFANY_LIGHTS:
+		var amber := OmniLight3D.new()
+		amber.light_color = Color(1.0, 0.7, 0.4)
+		amber.light_energy = 1.1
+		amber.omni_range = 2.4
+		amber.position = at + Vector3(0, -0.06, 0)
+		add_child(amber)
 	for x in [-1.9, 1.9]:
 		var fill := OmniLight3D.new()
-		fill.light_color = Color(1.0, 0.96, 0.87)
-		fill.light_energy = 0.6
+		fill.light_color = Color(1.0, 0.84, 0.62)
+		fill.light_energy = 0.5
 		fill.omni_range = 4.0
 		fill.position = Vector3(x, 1.7, -1.3)
 		add_child(fill)
+	_build_sunbeam()
+
+
+## 从窗户斜照进来的一道光柱：一根两头开口的长圆台，用吊灯光锥同一个加色着色器，只留很淡的金色
+## @keyword-cn 窗口光柱, 阳光光束
+## @keyword-en window-sunbeam, light-shaft
+func _build_sunbeam() -> void:
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.42
+	beam.bottom_radius = 0.75
+	beam.height = 2.6
+	beam.radial_segments = 20
+	beam.cap_top = false
+	beam.cap_bottom = false
+	var glow := ShaderMaterial.new()
+	glow.shader = LIGHT_CONE_SHADER
+	glow.set_shader_parameter("strength", 0.035)
+	glow.set_shader_parameter("color", Color(1.0, 0.86, 0.55))
+	glow.set_shader_parameter("flicker", 1.0)
+	var start := WINDOW_LIGHT_POS + Vector3(0, 0.1, -0.2)
+	var end := Vector3(-0.75, -0.75, -1.0)
+	var mid := (start + end) / 2.0
+	var shaft := Props.part(self, beam, glow, mid)
+	shaft.basis = Basis(Quaternion(Vector3.DOWN, (end - start).normalized())) * Basis.from_scale(
+		Vector3(1, (end - start).length() / beam.height, 1))
 
 
 ## 加载桌面枪槽的定位点、槽边和两侧道具格。
@@ -454,7 +517,7 @@ func _build_lamp() -> void:
 	_lamp_pivot.add_child(lamp)
 	var hang := LAMP_POS - LAMP_PIVOT
 	_lamp = SpotLight3D.new()
-	_lamp.light_color = Color(1, 0.9, 0.74)
+	_lamp.light_color = Color(1, 0.84, 0.62)
 	_lamp.spot_range = 3.5
 	_lamp.spot_angle = 50.0
 	_lamp.spot_attenuation = 0.7
@@ -474,12 +537,12 @@ func _build_lamp() -> void:
 	_light_cone.shader = LIGHT_CONE_SHADER
 	# 房间够亮了，光锥只留一点暖意
 	_light_cone.set_shader_parameter("strength", 0.05)
-	_light_cone.set_shader_parameter("color", Color(1.0, 0.9, 0.6))
+	_light_cone.set_shader_parameter("color", Color(1.0, 0.82, 0.5))
 	Props.part(_lamp_pivot, cone, _light_cone, hang + Vector3(0, -0.8, 0))
 	_build_dust()
 
 	var face := SpotLight3D.new()
-	face.light_color = Color(1.0, 0.95, 0.88)
+	face.light_color = Color(1.0, 0.9, 0.78)
 	face.light_energy = 0.74
 	face.spot_range = 1.9
 	face.spot_angle = 30.0
@@ -487,7 +550,7 @@ func _build_lamp() -> void:
 	add_child(face)
 	face.look_at(HEAD_POS + Vector3(0, 0.02, 0))
 	var fill := OmniLight3D.new()
-	fill.light_color = Color(1.0, 0.92, 0.82)
+	fill.light_color = Color(1.0, 0.88, 0.74)
 	fill.light_energy = 0.6
 	fill.omni_range = 1.8
 	fill.position = Vector3(0, 0.55, 0.85)
@@ -532,31 +595,28 @@ func _build_dust() -> void:
 	add_child(dust)
 
 
-## 加载浣熊庄家，缓存手臂、胸针、怀表和扶手椅。
+## 加载浣熊庄家，缓存手臂、胸针定位点、怀表和红皮椅。
 ## @keyword-en build-dealer, table-scene
 ## @keyword-cn 创建庄家, 场景演出
 func _build_dealer() -> void:
-	_fur = Props.material("fur").duplicate()
-	_fur_color = _fur.albedo_color
 	_pupil = Props.glow(Color.WHITE, 2.0)
-	var dealer := Props.dealer(_fur, _pupil)
+	var dealer := Props.dealer(_pupil)
 	add_child(dealer)
 	_head = dealer.get_node("Head")
+	_head_mesh = _head as MeshInstance3D
+	if _head_mesh and _head_mesh.mesh:
+		_smile_shape = _head_mesh.find_blend_shape_by_name("Smile")
+	for glint in ["PupilL", "PupilR"]:
+		_glints.append(_head.get_node(glint))
 	_chair = dealer.get_node("Chair")
 	_chair_home = _chair.position
 	_watch = dealer.get_node("Watch")
-	var cuff := CylinderMesh.new()
-	cuff.top_radius = 0.091
-	cuff.bottom_radius = 0.089
-	cuff.height = 0.21
-	cuff.radial_segments = 12
 	for side in ["L", "R"]:
 		hands.append(dealer.get_node("Hand" + side))
 		_fists.append(dealer.get_node("Grip" + side))
 		_upper_arms.append(dealer.get_node("UpperArm" + side))
 		_forearms.append(dealer.get_node("Forearm" + side))
 		_elbows.append(dealer.get_node("Elbow" + side))
-		_sleeves.append(Props.part(_forearms.back(), cuff, Props.material("shirt"), Vector3(0, -0.27, 0)))
 	for i in 2:
 		hands[i].position = HAND_REST[i]
 	_show_fists(false)
@@ -573,7 +633,9 @@ func _build_dealer() -> void:
 ## @keyword-cn 躯干变换, 后仰变换
 ## @keyword-en lean-transform, torso-pivot
 func _lean_transform() -> Transform3D:
-	return Transform3D(Basis(Vector3.RIGHT, -_lean), HIP_PIVOT + Vector3(0, 0, -_chair_slide)) * Transform3D(Basis.IDENTITY, -HIP_PIVOT)
+	var shake := sin(_time * 21.0 + 0.6) * _chuckle * 0.012
+	return Transform3D(Basis(Vector3.RIGHT, -_lean - shake), HIP_PIVOT + Vector3(0, 0, -_chair_slide)) \
+		* Transform3D(Basis.IDENTITY, -HIP_PIVOT)
 
 
 ## 同步马甲躯干与胸针的位置，带上胸针回正动画的角度。
@@ -756,7 +818,7 @@ func _solve_arm(i: int, wrist: Vector3) -> void:
 		elbow = shoulder + dir * UPPER_ARM * d / (UPPER_ARM + FOREARM)
 	else:
 		var cos_a := clampf((UPPER_ARM * UPPER_ARM + d * d - FOREARM * FOREARM) / (2.0 * UPPER_ARM * d), -1.0, 1.0)
-		var pole: Vector3 = ELBOW_POLES[i]
+		var pole: Vector3 = (ELBOW_POLES[i] as Vector3).lerp(GESTURE_POLES[i], _gesture_pole)
 		var perp := (pole - dir * dir.dot(pole)).normalized()
 		elbow = shoulder + dir * UPPER_ARM * cos_a + perp * UPPER_ARM * sqrt(1.0 - cos_a * cos_a)
 	_place_segment(_upper_arms[i], shoulder, elbow)
@@ -1187,10 +1249,10 @@ func pose_transform(pose: String) -> Transform3D:
 			return _aim(Vector3(0.16, 0.36, 0.35), CAMERA_POS + Vector3(0.04, -0.13, 0))
 		# 庄家：枪托夹在右胸前，右手握握把、左手托护木，枪口斜指桌面
 		"dealer_hold":
-			return _tucked(Vector3(-0.2, 0.38, -1.05), Vector3(0.55, 0.22, 0.1))
+			return _tucked(Vector3(-0.2, 0.28, -0.90), Vector3(0.55, 0.22, 0.1))
 		# 枪托顶在胸口正中，枪口直指玩家的脸（稍微偏一点，看得出枪身）
 		"dealer_at_player":
-			return _tucked(Vector3(-0.08, 0.5, -1.12), CAMERA_POS + Vector3(-0.08, -0.12, 0))
+			return _tucked(Vector3(-0.08, 0.40, -0.93), CAMERA_POS + Vector3(-0.08, -0.12, 0))
 		# 枪托搭在桌上，两只手握着前段把枪口拉到自己下巴底下
 		"dealer_at_self":
 			return _tucked(Vector3(0.02, 0.26, 0.16), HEAD_POS + Vector3(0, -0.20, 0.21))
@@ -1336,13 +1398,11 @@ func set_dealer_active(on: bool) -> void:
 	_pupil.emission = c
 
 
-## 同步当前局数、卷袖与桌上怀表的显示。
+## 同步当前局数与桌上怀表的显示。
 ## @keyword-en set-form, round-props
 ## @keyword-cn 设置阶段, 局间配饰
 func set_dealer_form(form: int) -> void:
 	dealer_form = form
-	for cuff in _sleeves:
-		cuff.visible = form >= 2
 	_watch.visible = form == 3
 	_watch.position = WATCH_REST
 
@@ -1357,9 +1417,14 @@ func reset_game() -> void:
 	_nod = 0.0
 	_brooch_tilt = 0.0
 	_dizzy_amount = 0.0
+	if _laugh_tween:
+		_laugh_tween.kill()
+	_smile = 0.0
+	_chuckle = 0.0
+	_gesture_pole = 0.0
 	_lamp_dim = 1.0
 	_dead = false
-	_fur.albedo_color = _fur_color
+	_set_dealer_flush(0.0)
 	set_dealer_active(false)
 	set_dealer_form(1)
 
@@ -1384,8 +1449,7 @@ func dealer_hit(damage: int) -> void:
 	var lean := create_tween()
 	lean.tween_property(self, "_lean", 0.3 if heavy else 0.2, 0.07)
 	lean.tween_property(self, "_lean", 0.0, 1.0).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	_fur.albedo_color = _fur_color.lerp(Color(1, 0.55, 0.55), 0.6)
-	create_tween().tween_property(_fur, "albedo_color", _fur_color, 0.8)
+	create_tween().tween_method(_set_dealer_flush, 0.6, 0.0, 0.8)
 	_pupil.emission_energy_multiplier = 6.0
 	create_tween().tween_property(_pupil, "emission_energy_multiplier", 2.0, 0.6)
 	if not _holding:
@@ -1400,6 +1464,13 @@ func dealer_hit(damage: int) -> void:
 		dizzy.tween_property(self, "_dizzy_amount", 0.85, 0.22)
 		dizzy.tween_interval(0.42)
 		dizzy.tween_property(self, "_dizzy_amount", 0.0, 0.30)
+
+
+## 浣熊全身泛红的程度（0 = 本来的颜色），受击时由补间从 0.6 退回 0
+## @keyword-cn 受击泛红, 庄家变色
+## @keyword-en hit-flush, dealer-flush
+func _set_dealer_flush(amount: float) -> void:
+	Props.set_dealer_tint(Color(1, 0.55, 0.55), amount)
 
 
 ## 在 at 处迸出 count 颗彩色星星和 puffs 朵白色的卡通烟（数量要在重新发射之前设好，发射中改会把粒子清掉）
@@ -1462,7 +1533,7 @@ func transform_to(form: int) -> void:
 	await dealer_gesture(form)
 
 
-## 在三局开始时依次点头、挽袖或把怀表扣在桌面。
+## 在三局开始时依次点头、搓爪子或把怀表扣在桌面。
 ## @keyword-en dealer-gesture, round-tell
 ## @keyword-cn 庄家动作, 局间演出
 func dealer_gesture(form: int) -> void:
@@ -1473,16 +1544,12 @@ func dealer_gesture(form: int) -> void:
 			nod.tween_property(self, "_nod", 0.0, 0.30)
 			await nod.finished
 		2:
-			var hand := hands[1]
-			var rest := hand.position
-			await _tween_position(hand, Vector3(-0.26, 0.23, -0.94), 0.32)
 			set_dealer_form(form)
-			sfx.play("rack", -12.0)
-			await _tween_position(hand, rest, 0.32)
+			await _rub_paws()
 		3:
 			var hand := hands[1]
 			var rest := hand.position
-			var pocket := Vector3(0.23, 0.33, -1.08)
+			var pocket := WATCH_POCKET
 			await _tween_position(hand, pocket, 0.27)
 			set_dealer_form(form)
 			_watch.position = pocket + Vector3(0, -0.033, 0)
@@ -1490,6 +1557,49 @@ func dealer_gesture(form: int) -> void:
 			await _tween_position(_watch, WATCH_REST, 0.39)
 			sfx.play("thud", -8.0)
 			await _tween_position(hand, rest, 0.22)
+
+
+## 第二局开场：两只爪子从身体两边绕到胸前凑在一起，来回搓三下，再放回桌上。
+## 这个模型的手臂短、肚子圆，手横过身体去够另一只手臂一定会从马甲里穿出来，所以动作只在胸前完成
+## @keyword-en rub-paws, round-two-gesture
+## @keyword-cn 搓爪子, 第二局动作
+func _rub_paws() -> void:
+	var rests := [hands[0].position, hands[1].position]
+	var reach := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	reach.tween_property(self, "_gesture_pole", 1.0, 0.3)
+	for i in 2:
+		reach.tween_property(hands[i], "position", RUB_POINTS[i], 0.3)
+		reach.tween_property(hands[i], "rotation", Vector3(0, 0.5 if i == 0 else -0.5, 0), 0.3)
+	await reach.finished
+	for k in 3:
+		var rub := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		var shift := Vector3(0, 0, 0.035 if k % 2 == 0 else -0.035)
+		rub.tween_property(hands[0], "position", (RUB_POINTS[0] as Vector3) + shift, 0.11)
+		rub.tween_property(hands[1], "position", (RUB_POINTS[1] as Vector3) - shift, 0.11)
+		sfx.play("whoosh", -22.0)
+		await rub.finished
+	var back := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	back.tween_property(self, "_gesture_pole", 0.0, 0.32)
+	for i in 2:
+		back.tween_property(hands[i], "position", rests[i], 0.32)
+		back.tween_property(hands[i], "rotation", Vector3.ZERO, 0.32)
+	await back.finished
+
+
+## 玩家中拳之后浣熊咧嘴一笑：等镜头被打歪的那一下过去，嘴角和两腮往上提、眼睛眯起来，
+## 头一点一点地憋笑、肩膀跟着颤，一秒多以后慢慢收回。不阻塞流程
+## @keyword-en dealer-laugh, gloat
+## @keyword-cn 庄家偷笑, 得意
+func dealer_laugh() -> void:
+	if _laugh_tween:
+		_laugh_tween.kill()
+	_laugh_tween = create_tween()
+	_laugh_tween.tween_interval(0.35)
+	_laugh_tween.tween_property(self, "_smile", 1.0, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_laugh_tween.parallel().tween_property(self, "_chuckle", 1.0, 0.25)
+	_laugh_tween.tween_interval(1.15)
+	_laugh_tween.tween_property(self, "_chuckle", 0.0, 0.35)
+	_laugh_tween.parallel().tween_property(self, "_smile", 0.0, 0.5).set_delay(0.15)
 
 
 ## 浣熊放下枪后伸手扶正被打歪的胸针。

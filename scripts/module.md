@@ -6,7 +6,7 @@ scripts · 游戏逻辑与 3D 场景
 
 ## 概述 (Overview)
 
-日光桌游室里的三局拳套轮盘。规则、庄家决策、玩家界面、模型动画以及声音各自独立，模型和贴图来自 art 模块。
+暖色书房里的三局拳套轮盘。规则、庄家决策、玩家界面、模型动画以及声音各自独立，模型和贴图来自 art 模块。
 
 ## 文件清单 (File List)
 
@@ -16,9 +16,9 @@ scripts · 游戏逻辑与 3D 场景
 - `main.gd` — 刷卡会话（预检、教学选择、起局、心跳、终局）、终端按键、三局流程、桌游界面、选目标、装弹、出拳或空响的演出调度。
 - `card_gate.gd` — 待机动画或静图、后台开局费用、刷卡提示和测试卡入场。
 - `item_popup.gd` — 道具说明弹窗：旋转的道具模型、名称说明和按键提示。
-- `table_tutorial.gd` — 开枪与博弈、实操道具练习、台配语音和字幕。
-- `table_scene.gd` — 桌游室、桌面枪槽、内嵌拳套枪、浣熊布置与动作、道具摆放、点击拾取和镜头效果。
-- `props.gd` — 模型、环境像素材质、平滑道具材质、贴图和星星资源。
+- `table_tutorial.gd` — 开枪与博弈、八件道具一次摆上桌的自由试用练习、台配语音和字幕。
+- `table_scene.gd` — 书房灯光、桌面枪槽、内嵌拳套枪、浣熊布置与动作（含偷笑）、道具摆放、点击拾取和镜头效果。
+- `props.gd` — 模型、环境像素材质、平滑道具材质、浣熊庄家的贴图材质、贴图和星星资源。
 - `crt_panel.gd` — 米白计分板，显示生命、剩余子弹、升级卡和回合时间。
 - `sfx.gd` — 弹簧、空响、拳套、升级卡等合成音效与背景音乐播放。
 - `hit_overlay.gd` — 玩家中拳时的屏幕金星遮罩。
@@ -125,15 +125,15 @@ scripts · 游戏逻辑与 3D 场景
 - `main._on_aim(target)` — 提交向指定目标开枪的玩家动作 | keywords: choose-target, main, 选择目标, 游戏流程
 - `main._on_aim_cancel()` — 取消瞄准，把枪降回桌面槽内后恢复交互。 | keywords: cancel-aim, main, 取消瞄准, 游戏流程
 - `main._unhandled_input(event)` — 终端按键分发：道具键 1–8、开枪键、放枪键按当前阶段转成操作，不占用系统组合键 | keywords: terminal-input, terminal-keys, 终端输入, 终端键位
-- `main._on_shoot_key()` — 开枪键：教学选择时玩教学，结算时返回；对局中第一次拿枪、持枪后出拳；教学结果页继续 | keywords: shoot-key, terminal-keys, 开枪键, 终端键位
-- `main._on_holster_key()` — 放枪键：教学选择时跳过教学；对局中收起道具弹窗或放下枪；教学结果页跳过剩余教学 | keywords: holster-key, terminal-keys, 放枪键, 终端键位
+- `main._on_shoot_key()` — 开枪键：教学选择时玩教学，结算时返回；对局中只负责出拳（没拿枪时提示先按放枪键）；教学结果页继续 | keywords: shoot-key, terminal-keys, 开枪键, 终端键位
+- `main._on_holster_key()` — 放枪键：教学选择时跳过教学；先收起道具弹窗，没拿枪时拿枪、持枪时放下枪；教学结果页和道具练习里跳过剩余教学 | keywords: holster-key, terminal-keys, 放枪键, 终端键位
 - `main._on_item_key(slot)` — 道具键：持枪时 1–4 对准自己、5–8 对准庄家；未持枪时第一次弹出说明，再按同一键使用 | keywords: item-key, terminal-keys, 道具键, 终端键位
-- `main._open_item_popup(slot, index)` — 弹出道具说明并放大桌上道具，弹窗期间时间放慢 | keywords: open-item-popup, popup-time-scale, 打开道具弹窗, 弹窗时间流速
+- `main._open_item_popup(slot, index)` — 弹出道具说明并放大桌上道具，弹窗期间时间放慢；道具练习里同时念这件道具的讲解 | keywords: open-item-popup, popup-time-scale, 打开道具弹窗, 弹窗时间流速
 - `main._close_item_popup()` — 收起道具说明，恢复道具大小和时间流速 | keywords: close-item-popup, popup-time-scale, 收起道具弹窗, 弹窗时间流速
 - `main._present_item(res, index)` — 按道具结果播放模型动画、音效、提示和特殊效果 | keywords: present-item, main, 道具演出, 游戏流程
 - `main._present_shot(res)` — 开枪演出：举枪、瞄准（音乐压闷）、开枪或空响（音乐放开）、拉枪栓、放下枪 | keywords: shot-sequence, suspense, 开枪流程, 紧张感
 - `main._dealer_hit_fx(damage)` — 浣熊中拳时顿帧、闪光并播放卡通撞击声。 | keywords: dealer-hit-fx, impact-feedback, 庄家中弹, 受击演出
-- `main._player_hit_fx(damage)` — 玩家中拳：顿帧、白光，镜头被打得一仰一歪，眼冒金星，耳边小鸟啾啾转圈；画面暗一下（音乐一直压着）， | keywords: player-hit, seeing-stars, 玩家中弹, 眼冒金星
+- `main._player_hit_fx(damage)` — 玩家中拳：顿帧、白光，镜头被打得一仰一歪，眼冒金星，耳边小鸟啾啾转圈，浣熊在对面偷笑；画面暗一下（音乐一直压着）， | keywords: player-hit, seeing-stars, 玩家中弹, 眼冒金星
 - `main._announce_death()` — 播放本局落败角色的晕倒或画面变暗演出 | keywords: announce-defeat, main, 本局落败, 游戏流程
 - `main._hit_stop(seconds)` — 顿帧：中弹那一下整个世界放慢到 5%，按真实时间过 seconds 秒后恢复（恢复成原来的倍率，测试里的加速不受影响） | keywords: hit-stop, impact-freeze, 顿帧, 打击停顿
 - `main._aberration_kick(strength)` — 色差轻轻一抖再回到平时的 0 | keywords: aberration-kick, impact-distortion, 色差抖动, 冲击感
@@ -162,7 +162,8 @@ scripts · 游戏逻辑与 3D 场景
 - `props.punch_gun()` — 加载带独立拳套、弹簧和护木的虚构轮盘枪。 | keywords: punch-gun, gun-model, 拳套枪, 枪模型
 - `props.shell(live, glowing)` — 一发霰弹：实弹红、空包弹蓝；glowing 时自发光 | keywords: shotgun-shell, shell-model, 霰弹, 子弹模型
 - `props.item(id)` — 加载指定道具，使用适合斜视桌面的平滑贴图材质。 | keywords: item-model, table-item, 道具模型, 桌面道具
-- `props.dealer(fur, pupil)` — 浣熊庄家：椅子、身体、头、眼睛高光、持枪手臂、铜胸针和独立怀表。 | keywords: dealer, dealer-model, 行刑人, 庄家模型
+- `props.set_dealer_tint(color, amount)` — 让浣熊全身泛出 color，amount 是混合比例（0 = 恢复本来的颜色）。 | keywords: dealer-tint, hit-tint, 庄家泛色, 受击变色
+- `props.dealer(pupil)` — 浣熊庄家：红皮椅、身体、头、眼睛高光、持枪手臂、五角星的定位点和独立怀表。 | keywords: dealer, dealer-model, 行刑人, 庄家模型
 - `sfx.Sfx()` — 合成游戏音效并管理背景音乐和低通滤波 | keywords: game-audio, sfx, 游戏音频, 游戏音效
 - `sfx._ready()` — 合成全部音效并创建音乐总线和音效播放器池 | keywords: audio-ready, sfx, 音频初始化, 游戏音效
 - `sfx.play(sound, volume_db)` — 选择空闲播放器播放指定音效并设置音量 | keywords: play-sound, sfx, 播放音效, 游戏音效
@@ -198,12 +199,13 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene.TableScene()` — 构建儿童房赌桌并执行模型交互、持枪和卡通演出 | keywords: table-scene, scene-animation, 赌桌场景, 场景演出
 - `table_scene._ready()` — 依次创建相机、儿童房、赌桌、灯光、行刑人和特效 | keywords: scene-ready, table-scene, 场景初始化, 场景演出
 - `table_scene._process(delta)` — 每帧同步吊灯、椅子、浣熊头部和手臂、头顶金星与镜头。 | keywords: frame-update, lamp-swing, 每帧更新, 吊灯摆动
-- `table_scene._build_environment()` — 天蓝色背景、明亮的暖色环境光、不加雾，自发光物体带一点柔光 | keywords: world-environment, glow-bloom, 环境设置, 柔光
-- `table_scene._build_room()` — 日光桌游室：窗光、暖色补光、房间和陈设模型。 | keywords: room-model, fill-light, 房间模型, 补光
+- `table_scene._build_environment()` — 暖棕色背景、琥珀色的环境光、不加雾，灯罩、灯泡和枪口火光带一点柔光 | keywords: world-environment, glow-bloom, 环境设置, 柔光
+- `table_scene._build_room()` — 暖色书房：窗口的午后阳光和一道斜照进来的光柱、两盏蒂凡尼吊灯的琥珀光、暖色补光，加上房间模型。 | keywords: room-model, fill-light, 房间模型, 补光
+- `table_scene._build_sunbeam()` — 从窗户斜照进来的一道光柱：一根两头开口的长圆台，用吊灯光锥同一个加色着色器，只留很淡的金色 | keywords: window-sunbeam, light-shaft, 窗口光柱, 阳光光束
 - `table_scene._build_table()` — 加载桌面枪槽的定位点、槽边和两侧道具格。 | keywords: table-model, item-slots, 赌桌模型, 道具格
 - `table_scene._build_lamp()` — 吊灯挂在天花板的挂点上，灯、光锥和主光源一起摆动 | keywords: pendant-lamp, light-cone, 吊灯, 光锥
 - `table_scene._build_dust()` — 吊灯光里慢慢飘的金色小亮点 | keywords: dust-particles, floating-dust, 灰尘粒子, 浮尘
-- `table_scene._build_dealer()` — 加载浣熊庄家，缓存手臂、胸针、怀表和扶手椅。 | keywords: build-dealer, table-scene, 创建庄家, 场景演出
+- `table_scene._build_dealer()` — 加载浣熊庄家，缓存手臂、胸针定位点、怀表和红皮椅。 | keywords: build-dealer, table-scene, 创建庄家, 场景演出
 - `table_scene._lean_transform()` — 躯干前后仰的变换：绕髋部支点 HIP_PIVOT 转 _lean | keywords: lean-transform, torso-pivot, 躯干变换, 后仰变换
 - `table_scene._place_dealer_parts(lean)` — 同步马甲躯干与胸针的位置，带上胸针回正动画的角度。 | keywords: place-torso-parts, brooch-pose, 摆放躯干部件, 胸针姿势
 - `table_scene._star_material()` — 星星粒子共用的材质：朝镜头的星星贴图，颜色来自粒子颜色 | keywords: star-material, particle-material, 星星材质, 粒子材质
@@ -252,14 +254,17 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene._reset_punch()` — 取消进行中的出拳，隐藏拳套并把仓盖恢复到统一闭合状态。 | keywords: reset-punch, closed-hatch, 重置拳套, 关闭仓盖
 - `table_scene.flash_gun(color)` — 道具作用在枪上时的一下彩色闪光 | keywords: flash-gun, table-scene, 枪械闪光, 场景演出
 - `table_scene.set_dealer_active(on)` — 轮到行刑人时眼睛里的高光闪成金色，平时是白色；晕倒时高光熄灭 | keywords: turn-indicator, eye-sparkle, 回合提示, 眼睛高光
-- `table_scene.set_dealer_form(form)` — 同步当前局数、卷袖与桌上怀表的显示。 | keywords: set-form, round-props, 设置阶段, 局间配饰
+- `table_scene.set_dealer_form(form)` — 同步当前局数与桌上怀表的显示。 | keywords: set-form, round-props, 设置阶段, 局间配饰
 - `table_scene.reset_game()` — 开新盘时恢复浣熊姿态、椅子、配饰和灯光。 | keywords: reset-game, reset-dealer, 新开一盘, 重置庄家
 - `table_scene.dealer_hit(damage)` — 浣熊中拳时后仰并迸出星星；重拳把椅子向后推出，再滑回桌边。 | keywords: dealer-hit, hit-reaction, 庄家受击, 受击反应
+- `table_scene._set_dealer_flush(amount)` — 浣熊全身泛红的程度（0 = 本来的颜色），受击时由补间从 0.6 退回 0 | keywords: hit-flush, dealer-flush, 受击泛红, 庄家变色
 - `table_scene._burst_stars(at, count, puffs)` — 在 at 处迸出 count 颗彩色星星和 puffs 朵白色的卡通烟（数量在重新发射之前设好） | keywords: burst-stars, puff-burst, 迸星星, 卡通烟
 - `table_scene.player_hit(damage)` — 玩家中弹：镜头被打得往上一仰、歪向一边，然后晕乎乎地慢慢晃回来 | keywords: player-hit-camera, camera-knock, 玩家受击镜头, 镜头歪斜
 - `table_scene.dealer_die()` — 这条命没了：浣熊晕倒了——上身往前一趴、头垂下来、眼睛里的高光熄灭，头顶冒出一圈转着的小星星 | keywords: dealer-die, life-lost, 庄家倒下, 一条命结束
 - `table_scene.transform_to(form)` — 庄家重新坐直，再进入对应开局动作。 | keywords: dealer-transition, next-round-gesture, 庄家过场, 下一局动作
-- `table_scene.dealer_gesture(form)` — 在三局开始时依次点头、挽袖或把怀表扣在桌面。 | keywords: dealer-gesture, round-tell, 庄家动作, 局间演出
+- `table_scene.dealer_gesture(form)` — 在三局开始时依次点头、搓爪子或把怀表扣在桌面。 | keywords: dealer-gesture, round-tell, 庄家动作, 局间演出
+- `table_scene._rub_paws()` — 第二局开场：两只爪子从身体两边绕到胸前凑在一起，来回搓三下，再放回桌上。 | keywords: rub-paws, round-two-gesture, 搓爪子, 第二局动作
+- `table_scene.dealer_laugh()` — 玩家中拳之后浣熊咧嘴一笑：嘴角和两腮往上提、眼睛眯起来，头一点一点地憋笑、肩膀跟着颤，一秒多以后慢慢收回。不阻塞流程 | keywords: dealer-laugh, gloat, 庄家偷笑, 得意
 - `table_scene.straighten_brooch()` — 浣熊放下枪后伸手扶正被打歪的胸针。 | keywords: straighten-brooch, dealer-composure, 扶正胸针, 庄家镇定
 - `table_scene.dealer_relief()` — 庄家对自己空响后放下枪，两爪短促地收紧又松开。 | keywords: dealer-relief, blank-reaction, 庄家松口气, 空响反应
 - `table_scene.dealer_final_death()` — 最后一条命也没了：浣熊彻底趴下，头顶的星星一直转 | keywords: final-death, flop-down, 最终死亡, 彻底趴下
@@ -269,8 +274,11 @@ scripts · 游戏逻辑与 3D 场景
 - `table_tutorial.build(host)` — 搭建不挡桌面道具的侧栏及独立语音播放器。 | keywords: tutorial-sidebar, lesson-controls, 教学侧栏, 课堂控件
 - `table_tutorial.run(chapter)` — 运行选定章节，并返回玩家是否完成教学。 | keywords: run-lesson, tutorial-result, 运行教学, 课堂结果
 - `table_tutorial._teach_shooting()` — 用空包连动、末发推断和可自由选择的概率题练习射击。 | keywords: teach-shooting, roulette-odds, 射击教学, 轮盘概率
-- `table_tutorial._teach_items()` — 逐件领取并使用八件道具，补做加倍出拳与跳过回合的练习。 | keywords: teach-items, item-exercises, 道具教学, 逐件练习
-- `table_tutorial._prepare(shells, item, show_load)` — 用固定或打乱的弹序搭好练习桌，必要时展示弹型数量。 | keywords: setup-exercise, tutorial-fixture, 准备练习, 教学弹序
+- `table_tutorial._teach_items()` — 道具练习：八件道具一次摆上桌，限时 ITEM_SECONDS 秒。玩家按数字键看说明（同时念这件道具的一句讲解），再按一次使用，顺序随意；每用一件就把桌面补回还能接着试的状态。八件都试过、时间到，或者随时按开枪键，就结束教学进入对局。 | keywords: teach-items, item-exercises, 道具教学, 自由试用
+- `table_tutorial._process(_delta)` — 道具练习计时：在计分板上显示剩余秒数和进度条，最后 10 秒每秒滴答一声；到时如果正在等玩家按道具键，就发一个超时动作放开等待（道具演出播放时到时，演出完再收），停在收尾页就直接开局 | keywords: item-countdown, practice-timeout, 道具练习倒计时, 练习超时
+- `table_tutorial.explain_item(id)` — 道具练习里玩家打开某件道具的说明时，念这件道具的一句讲解；同一件正在念就不重来。 | keywords: explain-item, item-narration, 讲解道具, 道具朗读
+- `table_tutorial._restock()` — 道具练习里每用掉一件，把桌面补回剩下的道具都能用的状态：香烟还在桌上时心数不能是满的，枪里少于两发就照开头的弹序重新装上。 | keywords: restock-practice, keep-usable, 补回桌面, 保持可用
+- `table_tutorial._prepare(shells, item_ids, show_load)` — 用固定或打乱的弹序搭好练习桌，必要时展示弹型数量。 | keywords: setup-exercise, tutorial-fixture, 准备练习, 教学弹序
 - `table_tutorial._shoot(line, target)` — 朗读指定射击提示，收到有效选择后沿用真实规则和出枪演出。 | keywords: practice-shot, guided-aim, 练习射击, 引导瞄准
 - `table_tutorial._wait_for_action(kind, target)` — 只接收当前练习允许的操作，错误选项留在原步骤并提示。 | keywords: tutorial-input, action-validation, 教学输入, 操作校验
 - `table_tutorial._wait_for_next(label)` — 在结果展示阶段等待玩家继续（开枪键）或跳过剩余教学（放枪键）。 | keywords: lesson-advance, result-pacing, 教学继续, 结果停留
@@ -559,6 +567,9 @@ scripts · 游戏逻辑与 3D 场景
 | 子弹模型 | shell-model |
 | 道具模型 | item-model |
 | 桌面道具 | table-item |
+| 庄家皮肤材质 | dealer-skin-keys |
+| 受击变色 | hit-tint |
+| 庄家泛色 | dealer-tint |
 | 行刑人 | dealer |
 | 庄家模型 | dealer-model |
 | 游戏音频 | game-audio |
@@ -655,6 +666,17 @@ scripts · 游戏逻辑与 3D 场景
 | 体积光 | fake-volumetric |
 | 窗户日光 | window-light |
 | 日光 | daylight |
+| 蒂凡尼灯光 | tiffany-lights |
+| 吊灯暖光 | amber-lamps |
+| 窗口光柱 | window-sunbeam |
+| 阳光光束 | light-shaft |
+| 搓爪子 | rub-paws |
+| 第二局动作 | round-two-gesture |
+| 庄家偷笑 | dealer-laugh |
+| 得意 | gloat |
+| 手势肘部方向 | gesture-poles |
+| 搓爪位置 | rub-points |
+| 怀表口袋 | watch-pocket |
 | 庄家局名 | dealer-round-style |
 | 回合动作 | round-gesture |
 | 躯干节点 | torso-nodes |
@@ -747,6 +769,8 @@ scripts · 游戏逻辑与 3D 场景
 | 重置庄家 | reset-dealer |
 | 庄家受击 | dealer-hit |
 | 受击反应 | hit-reaction |
+| 受击泛红 | hit-flush |
+| 庄家变色 | dealer-flush |
 | 迸星星 | burst-stars |
 | 卡通烟 | puff-burst |
 | 玩家受击镜头 | player-hit-camera |
@@ -777,7 +801,15 @@ scripts · 游戏逻辑与 3D 场景
 | 射击教学 | teach-shooting |
 | 轮盘概率 | roulette-odds |
 | 道具教学 | teach-items |
-| 逐件练习 | item-exercises |
+| 自由试用 | item-exercises |
+| 讲解道具 | explain-item |
+| 道具练习倒计时 | item-countdown |
+| 练习超时 | practice-timeout |
+| 道具练习限时 | item-lesson-seconds |
+| 练习时长 | practice-time-limit |
+| 道具朗读 | item-narration |
+| 补回桌面 | restock-practice |
+| 保持可用 | keep-usable |
 | 准备练习 | setup-exercise |
 | 教学弹序 | tutorial-fixture |
 | 练习射击 | practice-shot |
@@ -861,6 +893,7 @@ scripts · 游戏逻辑与 3D 场景
 - `props.Props`（class_name）— 加载模型并提供像素材质、道具和卡通贴图 | keywords: game-props, props, 游戏模型, 模型材质
 - `props.MODEL_DIR`（常量）— 模型和贴图目录（由 art 模块生成） | keywords: asset-dir, model-dir, 资源目录, 模型目录
 - `props.TEXTURE_DIR`（常量）— 环境贴图与道具标签的资源根目录 | keywords: texture-dir, props, 贴图目录, 模型材质
+- `props.DEALER_SKIN`（常量）— 浣熊身上受击时一起泛红的材质 | keywords: dealer-skin-keys, hit-tint, 庄家皮肤材质, 受击变色
 - `props.MATERIALS`（常量）— 材质表：key → [颜色, 粗糙度, 金属度, 贴图名（空 = 无贴图）, 自发光强度（0 = 不发光）] | keywords: material-spec, material-key, 材质规格, 材质键
 - `sfx.Sfx`（class_name）— 合成游戏音效并管理背景音乐和低通滤波 | keywords: game-audio, sfx, 游戏音频, 游戏音效
 - `sfx.RATE`（常量）— 程序合成音效的采样率 | keywords: sample-rate, sfx, 采样率, 游戏音效
@@ -891,6 +924,9 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene.FOREARM`（常量）— 庄家前臂在解析手臂求解中的长度 | keywords: forearm-length, table-scene, 前臂长度, 场景演出
 - `table_scene.ELBOW_POLES`（常量）— 控制两侧肘部向下向外弯曲的方向 | keywords: elbow-poles, table-scene, 肘部方向, 场景演出
 - `table_scene.OPEN_WRIST`（常量）— 前臂接到手上的位置：张开的手、握拳的手（各自本地坐标） | keywords: open-wrist, table-scene, 张手腕点, 场景演出
+- `table_scene.GESTURE_POLES`（常量）— 做手势时两边手肘往外、往前抬的方向：双爪凑到胸前时手臂从身体外侧绕过来，不从马甲里穿过去 | keywords: gesture-poles, table-scene, 手势肘部方向, 场景演出
+- `table_scene.RUB_POINTS`（常量）— 第二局搓爪子时两只爪子在胸前凑到一起的位置（在肚子前面、桌沿上方） | keywords: rub-points, table-scene, 搓爪位置, 场景演出
+- `table_scene.WATCH_POCKET`（常量）— 第三局掏怀表时右爪停在马甲口袋前面的位置 | keywords: watch-pocket, table-scene, 怀表口袋, 场景演出
 - `table_scene.FIST_WRIST`（常量）— 握拳爪子时前臂末端的局部坐标 | keywords: fist-wrist, table-scene, 握拳腕点, 场景演出
 - `table_scene.BUTT`（常量）— 拳套枪上的关键点（枪本地坐标）：托底板中心、手枪握把中心和轴向、前段枪管握持点 | keywords: gun-butt, grip-point, 枪托位置, 握把位置
 - `table_scene.PISTOL_GRIP`（常量）— 拳套枪手枪握把的局部握持点 | keywords: pistol-grip, table-scene, 手枪握把, 场景演出
@@ -902,11 +938,13 @@ scripts · 游戏逻辑与 3D 场景
 - `table_scene.LAMP_PIVOT`（常量）— 吊灯摆动使用的天花板挂点 | keywords: lamp-anchor, table-scene, 吊灯挂点, 场景演出
 - `table_scene.LIGHT_CONE_SHADER`（常量）— 吊灯光锥着色器 | keywords: light-cone-shader, fake-volumetric, 光锥着色器, 体积光
 - `table_scene.WINDOW_LIGHT_POS`（常量）— 窗外照进来的日光（窗户在 art/blender/build_room.py 的 WINDOW_CENTER） | keywords: window-light, daylight, 窗户日光, 日光
+- `table_scene.TIFFANY_LIGHTS`（常量）— 书房两盏蒂凡尼吊灯灯罩的位置（和 art/blender/build_room.py 的 TIFFANY 一致），各放一盏琥珀色的暖光 | keywords: tiffany-lights, amber-lamps, 蒂凡尼灯光, 吊灯暖光
 - `table_scene.FORM_STYLE`（常量）— 每局的庄家状态与开局动作说明。 | keywords: dealer-round-style, round-gesture, 庄家局名, 回合动作
 - `table_scene.TORSO_NODES`（常量）— 肩膀后仰时一起移动的身体和胸针节点。 | keywords: torso-nodes, brooch-node, 躯干节点, 胸针节点
 - `table_scene.WATCH_REST`（常量）— 第三局怀表在桌上的落点。 | keywords: watch-position, dealer-watch, 怀表落点, 庄家怀表
 - `table_scene.HIP_PIVOT`（常量）— 躯干前后仰的支点（髋部）：受击后仰、倒下前栽都绕它转，头、肩膀、身上的装扮跟着动 | keywords: hip-pivot, torso-lean, 躯干支点, 后仰
 - `table_tutorial.TableTutorial`（class_name）— 组织可操作的开枪和道具练习，管理台配朗读、提示与退出。 | keywords: table-tutorial, interactive-lesson, 桌面教学, 实操练习
+- `table_tutorial.ITEM_SECONDS`（常量）— 道具练习的限时（秒）。按真实时间算：看道具说明时整个画面放慢到 1/4，这里不跟着变慢 | keywords: item-lesson-seconds, practice-time-limit, 道具练习限时, 练习时长
 - `table_tutorial.LINES`（常量）— 字幕与朗读共用的文稿；每个键对应一段离线语音。 | keywords: tutorial-lines, voice-script, 教学文稿, 朗读字幕
 - `table_tutorial.TITLES`（常量）— 课堂编号对应计分板的短标题。 | keywords: lesson-titles, tutorial-chapters, 课堂标题, 教学章节
 
@@ -916,13 +954,13 @@ scripts · 游戏逻辑与 3D 场景
 - **出拳**：`Props.punch_gun()` 加载独立的 `Body`、`Pump`、`Hatch`、`Glove` 和 `Spring`。拿枪、瞄准、空响和退弹时仓盖闭合，拳套与弹簧隐藏。实际出拳时盖先翻开，弹簧带拳套伸向目标，随后收回关盖。
 - **枪槽取放**：`GunDock` 按导入模型定位枪的静止姿势，鼠标悬停时独立槽边 `GunSlotRim` 发出暖色高亮。枪先直上离槽再进入手持姿势，回槽时从正上方降下；同时到来的取放请求依次执行。
 - **拳套升级卡**：`Items.BOOST` 沿用模型标识 `saw`。使用后计分板提示 `伤害×2`，枪的外观维持闭合。下一次扣扳机即消耗，实际出拳时拳套放大到 1.4 倍、扣两颗心，空响扣零。
-- **浣熊庄家**：马甲和胸针随上身后仰，前臂与握枪爪子由两段 IK 摆放。三局开场依次点头、挽袖与放下怀表。中普通拳后放回枪并扶正胸针，中重拳时椅子后滑再回到桌边，同时头顶冒星。
+- **浣熊庄家**：本体是图生 3D 模型转换来的，`boss_*` 材质带烘焙的贴图和法线贴图（`Props.material` 发现同名加 `_n` 的贴图就当法线用）；受击时 `_set_dealer_flush` 通过 `Props.set_dealer_tint` 让全身泛红再退回。躯干随上身后仰，前臂与握枪的爪子由两段 IK 摆放。三局开场依次点头、搓爪子与放下怀表。原来的「挽袖」要一只手横过身体去够另一只手臂，这个模型手臂短、肚子圆，怎么摆都会从马甲里穿出来，所以第二局改成双爪在胸前搓三下（`_gesture_pole` 让手肘往外往前抬，手臂从身体外侧绕过来）。五角星烘在躯干上，扶正胸针只有手的动作。玩家中拳时 `dealer_laugh` 推动头部的 `Smile` 形变：眯眼咧嘴、头一点一点憋笑、肩膀跟着颤。中普通拳后放回枪并扶正胸针，中重拳时椅子后滑再回到桌边，同时头顶冒星。
 - **画面**：以 1280×720 为基准渲染，`window/stretch/aspect="expand"` 让非 16:9 屏幕也铺满不留黑边、不拉伸（如 16:10 为 1280×800）：HUD 逻辑尺寸随之扩展（短边 360），`main._fit_to_viewport` 重新摆放贴边元素，镜头在更高的屏幕上加大垂直视角，待机视频按比例铺满裁边。三维开启 2 倍 MSAA。道具用高清贴图与线性各向异性采样，环境继续使用原有的贴图与采样。窗光、暖色吊灯和灰绿地毯构成桌游室。受击时以星星、镜头晃动和击打声提示结果。
 - **音频**：标题与结算播放 Bleak Terminal，对局播放 Omen；瞄准停顿期间通过 Music 总线压低音乐，出拳或空响后恢复。
-- **教学关**：刷卡后选择玩教学时依次进行开枪与博弈、道具练习。教学使用正式对局的规则和动画，等待玩家完成操作并关闭回合计时。字幕随台配语音切换，可重听；每步结果页按开枪键继续、放枪键跳过剩余教学直接开局。
+- **教学关**：刷卡后选择玩教学时依次进行开枪与博弈、道具练习。道具练习把八件道具一次摆上桌，限时 30 秒（按真实时间算，看说明时的慢动作不延长它），倒计时显示在计分板上、最后 10 秒滴答；按数字键看说明时念一句讲解，再按一次使用，八件都试过、时间到或随时按开枪键就开局。演出播放时按开枪键会记着，演出一完就开局。教学使用正式对局的规则和动画，等待玩家完成操作并关闭回合计时。字幕随台配语音切换，可重听；每步结果页按开枪键继续、放枪键跳过剩余教学直接开局。
 - **触发方式**：桌面交互由节点树内的 Godot 信号连接，无外部注册入口。
 - **刷卡会话**：待机页循环播放 `art/wait_screen.ogv`（缺失时显示 `art/wait_screen.png`），底部显示「开始游戏需要小丑币：N」，N 由 `scripts/terminal` 从后台本机位规则取得。刷手环 → 开局预检（失败在待机页说明原因）→ 显示余额与本局费用并询问教学（开枪键玩、放枪键跳过，30 秒无操作回待机页且不扣费）→ 起局扣费并每 60 秒心跳 → 教学/对局 → 终局上报得分并展示奖励与余额 → 15 秒或按开枪键回待机页。待机页用键盘打出 `terminal/keyboard_card` 的卡号（默认 `1688`，主键盘、小键盘数字都行，间隔不超过 3 秒）等同刷了这张卡号的手环，正式包同样生效；测试构建里打出 `8888` 是不连后台的测试卡，正式包不响应。读卡器离线时每 12 秒重试。
 - **得分**：满分 100，按三局赢下时剩余心数之和占三局心数上限之和（2+4+6）的比例四舍五入，输掉或没打到的局记 0。
-- **终端按键**：项目设置的输入映射 `terminal_item_1`–`terminal_item_8`（默认数字键 1–8 与小键盘 1–8）、`terminal_shoot`（默认 J）、`terminal_holster`（默认 K），不使用 Alt、Ctrl、Win、F 键、Esc、Tab 等系统组合。道具键对应玩家一侧 8 个格子：左 2×2 为 1–4、右 2×2 为 5–8，格子近角印有编号。第一次按弹出道具说明（时间放慢到 1/4，倒计时同样变慢），再按同一键使用，放枪键收起。开枪键第一次拿枪（枪口默认对庄家），持枪时 1–4 对准自己、5–8 对准庄家，再按开枪键出拳，放枪键放下。鼠标点击仍可直接操作。
+- **终端按键**：项目设置的输入映射 `terminal_item_1`–`terminal_item_8`（默认数字键 1–8 与小键盘 1–8）、`terminal_shoot`（默认 J）、`terminal_holster`（默认 K），不使用 Alt、Ctrl、Win、F 键、Esc、Tab 等系统组合。道具键对应玩家一侧 8 个格子：左 2×2 为 1–4、右 2×2 为 5–8，格子近角印有编号。第一次按弹出道具说明（时间放慢到 1/4，倒计时同样变慢），再按同一键使用，放枪键收起。放枪键负责拿枪和放枪：没拿枪时按一下拿起（枪口默认对庄家），持枪时再按放回槽里；持枪时 1–4 对准自己、5–8 对准庄家；开枪键只负责出拳，没拿枪时按它只提示先拿枪。鼠标点击仍可直接操作。
 
 - **索引覆盖**：函数清单覆盖全部命名函数和类，类型导出覆盖全部类与公开常量；关键词与源码文档逐字一致。Godot 场景信号只在本地节点树中连接，不注册到外部事件总线。

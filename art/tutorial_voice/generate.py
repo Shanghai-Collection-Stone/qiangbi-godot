@@ -16,10 +16,11 @@ from opencc import OpenCC
 #: @keyword-cn 字幕来源, 教学朗读
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "table_tutorial.gd"
 
-#: 台湾华语男声。
+#: 台湾华语女声。原来用的男声 zh-TW-YunJheNeural 在 2026 年 11 月只会返回以前合成过的句子，新句子一律没有音频，
+#: 整套教学于是改用女声重新生成。
 #: @keyword-en taiwan-voice, edge-tts
 #: @keyword-cn 台湾华语, 语音合成
-VOICE = "zh-TW-YunJheNeural"
+VOICE = "zh-TW-HsiaoChenNeural"
 
 
 def read_lines():

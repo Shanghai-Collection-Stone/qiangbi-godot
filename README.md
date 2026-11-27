@@ -1,23 +1,23 @@
 # 熊罗斯转盘（暂定名，原名拳套轮盘）
 
-在日光桌游室里与浣熊庄家对战。双方轮流拿起同一把拳套枪，决定朝自己还是对方扣扳机。每次装弹会公布两类子弹的数量，下一发的结果由隐藏顺序决定。
+在暖色书房里与浣熊庄家对战。双方轮流拿起同一把拳套枪，决定朝自己还是对方扣扳机。每次装弹会公布两类子弹的数量，下一发的结果由隐藏顺序决定。
 
-![日光桌游室、浣熊庄家与闭合的拳套枪](docs/screenshot.png)
+![暖色书房、浣熊庄家与闭合的拳套枪](docs/screenshot.png)
 
 ![拿起拳套枪选择目标](docs/screenshot-aim.png)
 
 枪身采用木握把和黄铜仓盖。桌面中央的开放枪槽让枪平放在绒布下方，悬停槽边亮起，点击后枪先直上抬出。空响只有一声咔哒，出拳时才打开仓盖，藏在里面的弹簧拳套伸出去再收回。桌上的**拳套升级卡**画着拳头和升级箭头，使用后下一次出拳扣两颗心，空响也会消耗。
 
-刷手环后会先问要不要玩「教学关」：按开枪键玩，按放枪键跳过直接开局。教学关依次是「开枪与博弈」和「道具练习」，前者练拿枪、选目标、按公开弹数判断风险，后者逐件实操八种道具。两篇都有台湾华语语音和字幕，每步结果页按开枪键继续、放枪键跳过剩余教学。
+刷手环后会先问要不要玩「教学关」：按开枪键玩，按放枪键跳过直接开局。教学关依次是「开枪与博弈」和「道具练习」，前者练拿枪、选目标、按公开弹数判断风险；后者把八种道具一次全摆上桌，限时 30 秒（计分板上倒计时），按数字键看说明（同时有一句语音讲解），再按一次试用，顺序随意，八件都试过、时间到或随时按开枪键就开局。两篇都有台湾华语语音和字幕，每步结果页按开枪键继续、放枪键跳过剩余教学。
 
 ### 终端部署
 
-游戏 exe 旁需要三样东西：`ChedunGameLauncher.exe`（读卡控件，由 `chedun-device_server` 编译的 `chedun-device-server.exe` 改名）、`override.cfg`（终端密钥，见下）、以及本机运行中的运维端 `local-devops-jhs`（`http://127.0.0.1:9177`）。
+发布包只需要游戏 exe、pck 和同目录的 `ChedunGameLauncher.exe`（读卡控件，由 `chedun-device_server` 编译的 `chedun-device-server.exe` 改名，静态链接、不用装运行库）；现场机器另需运行运维端 `local-devops-jhs`（`http://127.0.0.1:9177`）并能访问外网后台。导出：在 Windows 上双击项目根目录的 `export.bat`（或在 PowerShell 里运行 `.\export.ps1`）。脚本先检查 Godot 4.7.1、导出模板、终端密钥 `scripts/terminal/sign_secret.gd` 和 `ChedunGameLauncher.exe` 是否齐全，再导入资源、导出 exe 和 pck、复制读卡控件，最后打成 `export-game\熊罗斯转盘-<日期时间>.zip`（默认在项目上两级的 `export-game`，例如 `C:\export-game`）。Godot 默认找 `C:\software\godot\Godot_v4.7.1-stable_win64.exe`，装在别处就加 `-Godot <路径>` 或设置环境变量 `GODOT`；输出目录用 `-OutDir <路径>` 改。手动导出的命令是 `godot --headless --path . --export-release "Windows Desktop" <输出目录>/熊罗斯转盘.exe`，再把 `ChedunGameLauncher.exe` 复制到同目录。
 
 - **读卡口**：不再逐个 COM 口探测。插件从运维端 `/api/info` 的 COM 映射里取别名 `card_read` 的口和波特率，再让控件只在这个口上确认读卡器。运维端没开、没配 `card_read` 或该口不在线时，待机页右下角会写明原因并每 12 秒重试。别名和运维端地址在项目设置 `chedun_device/reader_alias`、`chedun_device/ops_info_url`。
 - **后台对接**（`game-terminal-api.md`）：游戏编码固定为 `bearwheel`（后台名「熊罗斯转盘」），在项目设置 `terminal/game_code` 里改，留空则改用运维端「关联游戏」；接口地址和机器码仍取自运维端。待机页底部「开始游戏需要小丑币：N」来自后台本机位的开局规则。刷手环先预检，余额不足、手环未绑定、已有进行中的局、游戏维护等原因会显示在待机页；通过后显示余额和本局费用，选完教学才起局扣费，30 秒不选回待机页且不扣费。对局中每 60 秒心跳一次，结束时上报得分并显示奖励和余额，15 秒或按开枪键回到待机页。
 - **得分**：满分 100，按三局赢下时剩下的心数占三局心数上限（2+4+6=12）的比例计算，输掉或没打到的局按 0 颗心算。
-- **终端密钥**：不进仓库。项目根目录（发布时是 exe 同目录）放 `override.cfg`，内容为 `[terminal]` 段下的 `sign_secret="..."`；也可以用环境变量 `GAME_SIGN_SECRET`。`override.cfg` 与 `ChedunGameLauncher.exe` 都已加入 `.gitignore`。
+- **终端密钥**：写在 `scripts/terminal/sign_secret.gd`（`const VALUE := "..."`），导出时编译进游戏包，发出去不需要额外文件。该文件和 `ChedunGameLauncher.exe` 都已加入 `.gitignore`，不进仓库；换一台机器打包前要先照格式新建这个文件，否则后台会拒绝请求。
 - **待机动画**：`art/wait_screen.ogv` 循环播放；要换成自己的视频，用 `ffmpeg -i 输入.mp4 -vf scale=1280:720 -c:v libtheora -q:v 9 -an art/wait_screen.ogv` 覆盖即可。费用文字由游戏叠在画面底部的空白条里，视频里不要放这行字。
 - **键盘卡号**：待机页用键盘打出 `1688`（主键盘或小键盘数字，按键间隔不超过 3 秒）等同刷了卡号为 1688 的手环，正常走预检、起局、扣费和终局，正式导出包同样有效。卡号在项目设置 `terminal/keyboard_card` 里改，留空即关闭。注意终端的道具键就是数字键，上线前若不想让人在终端上按出这个卡号，记得清空。
 - **测试卡**：只在测试构建（编辑器里运行）中，待机页连续按四次 `8` 是一张不连后台、不扣费的测试卡；正式导出包不响应。
@@ -33,16 +33,17 @@
 键位可在「项目设置 → 输入映射」里改成终端按钮实际发出的按键，不使用 Alt、Ctrl、Win、F 键、Esc、Tab 等系统组合键。道具键对应玩家一侧的 8 个格子：左边 2×2 是 1–4，右边 2×2 是 5–8，格子角上印着编号。
 
 - **道具**：第一次按弹出说明（左边转动的道具模型，右边名称、效果和当前能不能用），弹窗期间时间放慢到 1/4，回合倒计时也跟着变慢；再按同一个键使用，按别的格子换看那件，放枪键收起。
-- **开枪**：第一次按开枪键拿起枪，枪口默认对着庄家；持枪时按 1–4 对准自己、5–8 对准庄家；再按开枪键出拳。放枪键把枪放回槽里。
+- **拿枪和放枪**：都用放枪键。没拿枪时按一下拿起枪，枪口默认对着庄家；持枪时再按一下把枪放回槽里。道具说明弹着的时候，放枪键先把弹窗收起。
+- **开枪**：开枪键只负责出拳。持枪时按 1–4 对准自己、5–8 对准庄家，再按开枪键出拳；没拿枪时按开枪键只会提示先拿枪。
 - 鼠标点击仍然可以直接用道具、拿枪和选目标。
 
 通用 Godot 外设插件（读卡器 + 热敏打印机）与接入说明见 [chedun_device](addons/chedun_device/module.md)，终端接口客户端见 [scripts/terminal](scripts/terminal/module.md)。
 
-浣熊庄家三局依次点头、挽袖和把怀表扣在桌上。普通受击后扶正胸针，重拳会把它和椅子一起滑向后方，回神后再回到桌前。
+浣熊庄家的本体是图生 3D 工具生成的模型（灰毛、深色眼罩、黑马甲、领带和金色五角星），由 `art/blender/build_dealer.py` 减面、烘焙贴图后接进游戏，坐在铆钉红皮椅上。书房照待机页布置：墨绿丝绒窗帘的大窗、到顶的书墙、蒂凡尼吊灯和常春藤。三局依次点头、搓爪子和把怀表扣在桌上；你中拳时它会眯眼偷笑。普通受击后扶正胸针，重拳会把它和椅子一起滑向后方，回神后再回到桌前。
 
 ![浣熊庄家、拳套出击和第三局怀表](docs/dealer_forms.png)
 
-项目使用 Godot 4.7，已在 4.7.1 验证。桌游室、枪和角色由 Blender 脚本生成，计分板使用 Fusion Pixel 中文字体，三维画面以 1280×720 渲染，道具使用高清标签与平滑采样。背景音乐仍是 Ruskerdax 在 OpenGameArt 发布的 CC0 曲目 Bleak Terminal 与 Omen。
+项目使用 Godot 4.7，已在 4.7.1 验证。书房、枪和桌面道具由 Blender 脚本生成，计分板使用 Fusion Pixel 中文字体，三维画面以 1280×720 渲染，道具使用高清标签与平滑采样。背景音乐仍是 Ruskerdax 在 OpenGameArt 发布的 CC0 曲目 Bleak Terminal 与 Omen。
 
 ---
 
@@ -130,6 +131,7 @@ xvfb-run -a godot --path . --rendering-driver opengl3 -s tests/ui_autoplay.gd
 
 ```
 project.godot            工程配置（1280×720 渲染，GL Compatibility）
+export.bat / export.ps1  在 Windows 上导出正式终端包并打成 zip
 scenes/main.tscn         主场景（界面和 3D 场景都在代码里搭建）
 scripts/
   game_state.gd          纯规则：子弹、生命、道具、回合、手铐，不依赖节点
@@ -146,7 +148,7 @@ scripts/
   sfx.gd                 程序合成音效；背景音乐播放、交叉淡入淡出、开枪前的低通压闷
 shaders/
   post.gdshader          后期：抖动、色阶量化、暖色调、提亮暗部、饱和度、淡暗角、受击色差、闪光/变暗
-  light_cone.gdshader    吊灯下的加色光锥（代替体积雾）
+  light_cone.gdshader    吊灯下和窗口光柱用的加色光锥（代替体积雾）
   hit_overlay.gdshader   屏幕金星：一颗颗冒出来、一闪一闪的四角星
 art/                     美术资源和生产管线（见 art/module.md）
   models/                Blender 导出的 glb：霰弹枪、霰弹、8 种道具、庄家浣熊（三套装扮的部件都在一个 glb 里）、赌桌（带星星贴花）、吊灯、儿童游戏房
@@ -165,11 +167,13 @@ tests/
 需要 [Blender 4.5 LTS](https://www.blender.org/download/lts/)（便携版即可）。在仓库根目录：
 
 ```bash
-# 原图 → 像素贴图；再程序绘制桌游室和小熊用的贴图
+# 原图 → 像素贴图；再程序绘制书房用的贴图
 blender -b --factory-startup --python art/blender/process_textures.py
 blender -b --factory-startup --python art/blender/paint_textures.py
 # 建模并导出 glb（每个脚本同时把检查图渲染到 art/source/previews/）
-blender -b --factory-startup --python art/blender/build_shotgun.py   # 还有 build_shell / build_items / build_dealer / build_room
+blender -b --factory-startup --python art/blender/build_shotgun.py   # 还有 build_shell / build_items / build_room
+# 庄家：把图生 3D 的原模型 art/source/ai/boss.glb 减面、烘焙贴图并摆成游戏用的节点
+blender -b --factory-startup --python art/blender/build_dealer.py
 # 让 Godot 重新导入
 godot --headless --path . --import
 ```

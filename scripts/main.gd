@@ -807,7 +807,7 @@ func _do_load() -> void:
 ## @keyword-cn 玩家回合, 回合计时
 ## @keyword-en player-turn, turn-timer
 func _player_turn() -> void:
-	_say("你的回合。按 1-8 号键查看道具（再按一次使用），按开枪键拿枪。")
+	_say("你的回合。按 1-8 号键查看道具（再按一次使用），按放枪键拿枪。")
 	_turn_left = TURN_SECONDS
 	_turn_timing = true
 	while true:
@@ -958,8 +958,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## 开枪键：教学选择时选「玩教学」，结算时返回待机页；对局中第一次按拿枪，持枪后再按出拳；
-## 教学停在结果页时继续下一步。
+## 开枪键：教学选择时选「玩教学」，结算时返回待机页；对局中只负责出拳——持枪时朝当前目标出拳，
+## 没拿枪时提示先按放枪键拿枪；教学停在结果页时继续下一步。
 ## @keyword-en shoot-key, terminal-keys
 ## @keyword-cn 开枪键, 终端键位
 func _on_shoot_key() -> void:
@@ -977,10 +977,12 @@ func _on_shoot_key() -> void:
 				if _aim_ready:
 					_on_aim(_aim_target)
 			else:
-				_on_gun_clicked()
+				sfx.play("deny", -8.0)
+				_say("先按放枪键把枪拿起来，再按开枪键出拳。")
 
 
-## 放枪键：教学选择时跳过教学直接开局；对局中收起道具弹窗或放下枪；教学停在结果页时跳过剩余教学。
+## 放枪键：教学选择时跳过教学直接开局；对局中先收起道具弹窗，没拿枪时拿起枪、持枪时把枪放回槽里；
+## 教学停在结果页或道具练习里（没有弹窗时）跳过剩余教学。
 ## @keyword-en holster-key, terminal-keys
 ## @keyword-cn 放枪键, 终端键位
 func _on_holster_key() -> void:
@@ -988,12 +990,17 @@ func _on_holster_key() -> void:
 		"confirm":
 			_confirm(false)
 		"tutorial", "game":
-			if tutorial.waiting_next:
-				tutorial._request_exit()
-			elif item_popup.visible:
+			if item_popup.visible:
 				_close_item_popup()
-			elif _aiming and _aim_ready:
-				_on_aim_cancel()
+			elif tutorial.waiting_next:
+				tutorial._request_exit()
+			elif not accepting_input:
+				return
+			elif _aiming:
+				if _aim_ready:
+					_on_aim_cancel()
+			else:
+				_on_gun_clicked()
 
 
 ## 道具键：持枪时左半边（1–4）对准自己、右半边（5–8）对准庄家；
@@ -1020,7 +1027,7 @@ func _on_item_key(slot: int) -> void:
 	_open_item_popup(slot, index)
 
 
-## 弹出道具说明并放大桌上的那件道具；弹窗期间时间放慢，回合倒计时也随之变慢。
+## 弹出道具说明并放大桌上的那件道具；弹窗期间时间放慢，回合倒计时也随之变慢。道具练习里同时念这件道具的讲解。
 ## @keyword-en open-item-popup, popup-time-scale
 ## @keyword-cn 打开道具弹窗, 弹窗时间流速
 func _open_item_popup(slot: int, index: int) -> void:
@@ -1028,6 +1035,8 @@ func _open_item_popup(slot: int, index: int) -> void:
 	item_popup.open(slot, id, state.item_block_reason(P, index))
 	scene.set_item_focus(index)
 	sfx.play("item", -10.0)
+	if tutorial.active:
+		tutorial.explain_item(id)
 	if not _slowed:
 		_slowed = true
 		_time_scale_before_popup = Engine.time_scale
@@ -1188,6 +1197,7 @@ func _player_hit_fx(damage: int) -> void:
 	_hit_stop(0.05)
 	_flash(Color(1, 1, 1, 1), 0.12)
 	scene.player_hit(damage)
+	scene.dealer_laugh()
 	stars.pop(damage)
 	_aberration_kick(3.0)
 	sfx.play("bonk", -2.0)

@@ -1,8 +1,15 @@
-"""构建《枪毙·最后一发》的对手：坐在扶手椅上的浣熊庄家，导出 ``art/models/dealer.glb``。
+"""构建《熊罗斯转盘》的对手：坐在红皮椅上的浣熊庄家，导出 ``art/models/dealer.glb``。
 
-马甲、铜胸针、卷袖和怀表用于三局的角色演出。
-同时把玩家视角、头部特写和握拳爪子的检查图渲染到 ``art/source/previews/dealer/``。
-运行方式：``blender -b --factory-startup --python art/blender/build_dealer.py``。
+浣熊本体来自图生 3D 工具生成的模型 ``art/source/ai/boss.glb``（约 200 万面、单张贴图、A 字站姿），这个脚本把它改成游戏能用的样子：
+原模型的毛是一层层薄片，直接减面会撕出破洞，所以先把它重新网格化成一张干净的封闭表面；
+按位置把表面分成头、躯干、左右上臂、前臂和手（腿和尾巴坐在桌后看不见，丢掉）；
+每块减面后重新展 UV，再把原模型的颜色和表面起伏烘焙成贴图和法线贴图（``art/textures/boss_*.png``）；
+最后放大到游戏里的尺寸，把手臂各段摆成游戏每帧拉伸用的单位长度圆管，手摆成平放在桌上的朝向。
+红皮椅、怀表、肩头和肘部的圆球、眼睛高光是脚本直接建的。
+
+运行方式：``blender -b --factory-startup --python art/blender/build_dealer.py``（换一个模型文件就在后面加 ``-- <glb 路径>``）。
+结尾会打印 HEAD_POS、SHOULDERS、OPEN_WRIST、FIST_WRIST，要和 ``scripts/table_scene.gd`` 里的同名常量一致。
+换成别的模型时，下面标着「原模型坐标」的几个常量要按新模型重新量。
 """
 
 import math
@@ -11,519 +18,663 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 
-#: 熊头在场景中的基准中心
-#: @keyword-en head-center, art
-#: @keyword-cn 头部中心, 美术资源
-HEAD_CENTER = Vector((0.0, 1.0, -1.2))
-# 头是个椭球：半宽、半高、半深（头部局部坐标，放大前的设计尺寸）。
-# 整个头（连同眼睛、帽子、头盔）建好后以 HEAD_CENTER 为中心放大 HEAD_SCALE 倍，大头更像玩偶；
-# scripts/table_scene.gd 的 HEAD_RADII = 这里的 HEAD_RADII × HEAD_SCALE
-#: 熊头放大前的椭球设计半径
-#: @keyword-en head-radii, art
-#: @keyword-cn 熊头半径, 美术资源
-HEAD_RADII = (0.21, 0.19, 0.185)
-#: 建成熊头及头部装扮的统一放大倍率
-#: @keyword-en head-scale, art
-#: @keyword-cn 大头倍率, 美术资源
-HEAD_SCALE = 1.2
-# 两只眼睛在脸上的位置（头部局部 x, y）
-#: 两只眼睛在头部局部平面的坐标
-#: @keyword-en eye-positions, art
-#: @keyword-cn 眼睛位置, 美术资源
-EYES = ((-0.075, 0.035), (0.075, 0.035))
-# 鼻头下面那块浅色口鼻的椭球（头部局部中心、半径）
-#: 浅色口鼻椭球的局部中心
-#: @keyword-en muzzle-center, art
-#: @keyword-cn 口鼻中心, 美术资源
-MUZZLE_CENTER = Vector((0.0, -0.07, 0.135))
-#: 浅色口鼻椭球的三个半径
-#: @keyword-en muzzle-radii, art
-#: @keyword-cn 口鼻半径, 美术资源
-MUZZLE_RADII = (0.1, 0.07, 0.068)
-#: 躯干建模使用的纵向中心坐标
-#: @keyword-en torso-center, art
-#: @keyword-cn 躯干中心, 美术资源
-TORSO_Z = -1.30
+#: 图生 3D 得到的原模型（放在不被 Godot 导入的 art/source 下）
+#: @keyword-en source-model, art
+#: @keyword-cn 原模型路径, 美术资源
+SOURCE = os.path.join(kit.ROOT, "art", "source", "ai", "boss.glb")
 # 由 Godot 方向向量换到 Blender（线性部分，和 kit.g 一致）
 #: 将Godot方向向量换算为Blender方向的矩阵
 #: @keyword-en direction-matrix, art
 #: @keyword-cn 方向矩阵, 美术资源
 G2B = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
-
+#: 原模型放大多少倍进游戏：头连腮毛宽约 0.74 米
+#: @keyword-en model-scale, art
+#: @keyword-cn 模型放大倍率, 美术资源
+SCALE = 1.8
+# 原模型坐标（Blender：x 右、-y 朝前、z 上）放大后再平移，就是游戏坐标换成的 Blender 坐标：
+# 马甲下摆略低于桌面，肚子前沿贴着桌子靠庄家一侧的外沿
+#: 原模型放大后整体的平移（Blender 坐标）
+#: @keyword-en model-offset, art
+#: @keyword-cn 模型平移, 美术资源
+OFFSET = Vector((0.0, 1.3158, -0.80))
+# ---- 以下几个点都是原模型坐标 ----
+#: 脖子最细处的高度：以上算头，以下算躯干
+#: @keyword-en neck-height, art
+#: @keyword-cn 脖子高度, 美术资源
+NECK_Z = 0.76
+#: 躯干保留到胯部这个高度，再往下是腿
+#: @keyword-en hip-height, art
+#: @keyword-cn 胯部高度, 美术资源
+HIP_Z = 0.30
+#: 头部的中心（游戏里头绕它点头、后仰）
+#: @keyword-en head-pivot, art
+#: @keyword-cn 头部枢轴, 美术资源
+HEAD_PIVOT = Vector((0.0, -0.06, 0.885))
+#: 右半边（x > 0）的肩、肘、腕和指尖；左半边取镜像
+#: @keyword-en arm-joints, art
+#: @keyword-cn 手臂关节, 美术资源
+ARM_JOINTS = (Vector((0.165, -0.023, 0.660)), Vector((0.262, -0.025, 0.568)), Vector((0.332, -0.045, 0.487)),
+              Vector((0.408, -0.055, 0.425)))
+#: 两只眼睛高光的位置（x, z），深度由头部表面决定
+#: @keyword-en eye-glints, art
+#: @keyword-cn 眼睛高光位置, 美术资源
+EYE_GLINTS = ((-0.0545, 0.889), (0.0575, 0.888))
+#: 嘴巴两个嘴角的位置（x, z），笑的时候往上提
+#: @keyword-en mouth-corners, art
+#: @keyword-cn 嘴角位置, 美术资源
+MOUTH_CORNERS = ((-0.055, 0.810), (0.055, 0.810))
+#: 两只眼睛的中心（x, z），笑的时候下眼睑往上推、眯起来
+#: @keyword-en eye-centers, art
+#: @keyword-cn 眼睛中心, 美术资源
+EYE_CENTERS = ((-0.055, 0.884), (0.057, 0.884))
+#: 胸前五角星的位置（x, z）
+#: @keyword-en badge-spot, art
+#: @keyword-cn 星徽位置, 美术资源
+BADGE = (0.093, 0.63)
+# ---- 以下是游戏坐标或与原模型无关的参数 ----
+# 游戏里手臂两段的长度（米），和 scripts/table_scene.gd 的 UPPER_ARM / FOREARM 一致。
+# 原模型的手臂很短，照原样够不到桌面，所以每段都比原长拉长了四五成
+#: 游戏里上臂、前臂的长度
+#: @keyword-en arm-lengths, art
+#: @keyword-cn 手臂长度, 美术资源
+ARM_LENGTHS = (0.33, 0.30)
+#: 与游戏场景一致的肘部弯曲方向（预览摆姿势用）
+#: @keyword-en elbow-poles, art
+#: @keyword-cn 肘部方向, 美术资源
+ELBOW_POLES = ((-0.8, -1.0, -0.25), (0.8, -1.0, -0.25))
+# 握枪时用的手：同一只手斜搭在枪身朝外的一面，手背朝外、手腕在靠肩膀的一侧（握枪手的本地 -Y）。
+# DRAPE 的三列是平放的手的右、上、前三个方向在握枪手坐标里的朝向
+#: 握枪手相对平放的手的朝向
+#: @keyword-en grip-drape, art
+#: @keyword-cn 握枪手朝向, 美术资源
+DRAPE = Matrix(((-1.0, 0.0, 0.0), (0.0, -0.6, 0.8), (0.0, 0.8, 0.6)))
+#: 握枪手掌心相对被握的杆的偏移（杆沿本地 X 轴过原点）
+#: @keyword-en grip-offset, art
+#: @keyword-cn 握枪手偏移, 美术资源
+DRAPE_OFFSET = Vector((0.0, -0.023, 0.031))
+#: 重新网格化用的体素边长（原模型单位），越小越贴合原来的毛尖
+#: @keyword-en voxel-size, art
+#: @keyword-cn 体素边长, 美术资源
+VOXEL = 0.0026
+#: 各块减面后的目标三角面数
+#: @keyword-en triangle-targets, art
+#: @keyword-cn 面数目标, 美术资源
+TARGETS = {"Head": 30000, "Body": 14000, "UpperArm": 1600, "Forearm": 1600, "Hand": 3000}
+#: 手臂和手共用一张贴图，每块占三列两行里的一格
+#: @keyword-en arm-atlas-cells, art
+#: @keyword-cn 手臂图集格子, 美术资源
+ARM_CELLS = {"UpperArmL": (0, 0), "ForearmL": (1, 0), "HandL": (2, 0), "UpperArmR": (0, 1), "ForearmR": (1, 1),
+             "HandR": (2, 1)}
+#: 三张烘焙贴图的名字和边长：头、躯干、手臂和手
+#: @keyword-en baked-atlases, art
+#: @keyword-cn 烘焙图集, 美术资源
+ATLASES = {"boss_head": 2048, "boss_body": 2048, "boss_arms": 1024}
 
 
 def create_materials():
-    """创建浣熊使用的全部命名材质（颜色和 Props.MATERIALS 一致，只用于预览）。
+    """创建庄家用到的命名材质（颜色和 Props.MATERIALS 一致，只用于预览）。boss_* 的贴图要先烘好存盘。
     @keyword-en dealer-materials, named-materials
     @keyword-cn 行刑人材质, 命名材质
     """
     specs = {
-        "raccoon_mask": ("#403b38", 0.95, 0.0, None, "fur.png"),
-        "vest": ("#344e49", 0.9, 0.0, None, "cloth.png"),
-        "shirt": ("#bcb2a0", 0.95, 0.0, None, None),
-        "fur": ("#887d70", 0.95, 0.0, None, "fur.png"),
-        "fur_light": ("#d1c7ad", 0.95, 0.0, None, "fur.png"),
-        "nose": ("#3d2214", 0.25, 0.0, None, None),
-        "bear_eye": ("#120c08", 0.1, 0.0, None, None),
+        "boss_shirt": ("#b3b0ac", 0.9, 0.0, None, None),
         "pupil": ("#ffffff", 0.2, 0.0, "#ffffff", None),
-        "blush": ("#82716a", 0.9, 0.0, None, None),
-        "chair_fabric": ("#4f625d", 0.9, 0.0, None, None),
-        "paint_white": ("#fbf6ec", 0.6, 0.0, None, None),
-        "toy_red": ("#ff5d5d", 0.45, 0.0, None, None),
-        "toy_yellow": ("#ffd23f", 0.45, 0.0, None, None),
-        "toy_blue": ("#4ab3ff", 0.45, 0.0, None, None),
-        "hat": ("#2a2a33", 0.6, 0.0, None, "cloth.png"),
-        "pirate_navy": ("#2f3a6e", 0.7, 0.0, None, None),
+        "chair_leather": ("#7b2a25", 0.42, 0.0, None, None),
+        "chair_wood": ("#6b4a37", 0.55, 0.0, None, "wood.png"),
         "brass": ("#bc9555", 0.35, 0.8, None, None),
-        "glass": ("#d6f0ff", 0.05, 0.0, None, None),
-        "metal_bright": ("#d9dee6", 0.25, 0.85, None, None),
-        "panel_glow": ("#66f2ff", 1.0, 0.0, "#66f2ff", None),
+        "plastic_black": ("#0d0d0e", 0.45, 0.0, None, None),
     }
-    mats = {key: kit.material(key, kit.hex_color(color), rough, metal,
+    for key in ATLASES:
+        specs[key] = ("#ffffff", 0.85, 0.0, None, key + ".png")
+    return {key: kit.material(key, kit.hex_color(color), rough, metal,
                               emission=kit.hex_color(emit) if emit else None, preview_texture=texture)
             for key, (color, rough, metal, emit, texture) in specs.items()}
-    # 预览里头盔玻璃要透明（游戏里由 Props 的 glass 材质负责）
-    glass = mats["glass"]
-    glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.2
-    glass.surface_render_method = "BLENDED"
-    return mats
 
 
-def frame(normal, roll=0.0):
-    """一个 Godot 坐标的旋转矩阵：本地 z 朝 normal，本地 x 尽量朝世界 +x，再绕 normal 转 roll 弧度。
-    @keyword-en orient-frame, normal-basis
-    @keyword-cn 朝向坐标系, 法线基
+# ---------------------------------------------------------------- 小工具
+
+def smoothstep(a, b, x):
+    """x 从 a 到 b 时由 0 平滑升到 1（a > b 时反过来由 1 降到 0）。
+    @keyword-en smoothstep, soft-threshold
+    @keyword-cn 平滑阶跃, 软边界
     """
-    z = Vector(normal).normalized()
-    ref = Vector((1, 0, 0)) if abs(z.x) < 0.9 else Vector((0, 1, 0))
-    x = (ref - z * ref.dot(z)).normalized()
-    y = z.cross(x)
-    if roll:
-        c, s = math.cos(roll), math.sin(roll)
-        x, y = x * c + y * s, y * c - x * s
-    return Matrix((x, y, z)).transposed()
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
 
 
-def blob(name, center, size, mat, normal=(0, 0, 1), roll=0.0, segments=16, rings=8):
-    """一个椭球：center 是 Godot 坐标，size 是 frame(normal, roll) 里 x、y、z 三个方向的半径（z 沿 normal）。
-    熊的头、耳朵、口鼻、眼睛、肚皮、爪子、装扮的大部分零件都用它拼。
-    @keyword-en ellipsoid-blob, oriented-ellipsoid
-    @keyword-cn 椭球块, 定向椭球
+def to_game(p):
+    """原模型坐标的点换成游戏（Godot）坐标。
+    @keyword-en model-to-game, place-point
+    @keyword-cn 模型到游戏, 换算坐标
     """
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=rings, radius=1.0, calc_uvs=True)
-    basis = G2B @ frame(normal, roll) @ Matrix.Diagonal(Vector(size))
-    bmesh.ops.transform(bm, matrix=basis.to_4x4(), verts=bm.verts)
-    obj = kit.mesh_object(name, bm, mat)
-    obj.location = kit.g(center)
+    b = Vector(p) * SCALE + OFFSET
+    return Vector((b.x, b.z, -b.y))
+
+
+def to_blender_matrix():
+    """把原模型坐标放大并平移到游戏位置的 4×4 矩阵（作用在 Blender 坐标上）。
+    @keyword-en model-placement, scale-offset
+    @keyword-cn 模型摆放矩阵, 缩放平移
+    """
+    m = Matrix.Diagonal(Vector((SCALE,) * 3)).to_4x4()
+    m.translation = OFFSET
+    return m
+
+
+def godot_matrix(basis, origin=(0, 0, 0)):
+    """把 Godot 坐标里的线性变换（3×3）和平移换成作用在 Blender 坐标上的 4×4 矩阵。
+    @keyword-en godot-to-blender-matrix, basis-convert
+    @keyword-cn 变换矩阵换算, 基变换
+    """
+    m = (G2B @ Matrix(basis) @ G2B.transposed()).to_4x4()
+    m.translation = kit.g(origin)
+    return m
+
+
+def only(obj, *others):
+    """只选中给定的物体，第一个设为活动物体。
+    @keyword-en select-only, set-active
+    @keyword-cn 单独选中, 设为活动
+    """
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    for o in (obj,) + others:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def place(obj, matrix):
+    """把网格的顶点整体变换一次（写进网格），物体自己的变换保持不动。
+    @keyword-en transform-mesh, bake-transform
+    @keyword-cn 变换网格, 写入变换
+    """
+    obj.data.transform(matrix)
+    obj.data.update()
     return obj
 
 
-def head_point(x, y, out=0.0):
-    """头部椭球正面 (x, y) 处的表面点和法线（头部局部坐标），点沿法线外推 out（负数往里埋）。
-    @keyword-en head-surface, ellipsoid-point
-    @keyword-cn 头部表面, 椭球表面点
+# ---------------------------------------------------------------- 原模型：分块、减面、烘焙
+
+def read_triangles(obj):
+    """读出一个全是三角面的网格：返回 (顶点坐标, 每个三角面的三个顶点下标, 每个三角面的三个 UV)，没有 UV 时全填 0。
+    @keyword-en read-triangles, mesh-arrays
+    @keyword-cn 读取三角面, 网格数组
     """
-    rx, ry, rz = HEAD_RADII
-    z = rz * math.sqrt(max(0.0, 1.0 - (x / rx) ** 2 - (y / ry) ** 2))
-    n = Vector((x / rx ** 2, y / ry ** 2, z / rz ** 2)).normalized()
-    return Vector((x, y, z)) + n * out, n
+    me = obj.data
+    co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", co)
+    corners = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", corners)
+    uv = np.zeros(len(me.loops) * 2, dtype=np.float32)
+    if me.uv_layers:
+        me.uv_layers[0].data.foreach_get("uv", uv)
+    return co.reshape(-1, 3), corners.reshape(-1, 3), uv.reshape(-1, 3, 2)
 
 
-def muzzle_point(x, y, out=0.0):
-    """口鼻椭球正面 (x, y) 处的表面点（头部局部坐标），沿近似法线外推 out。嘴巴的线条贴着它画。
-    @keyword-en muzzle-surface, snout-point
-    @keyword-cn 口鼻表面, 嘴部取点
+def load_source(path):
+    """导入原模型并应用变换，返回网格物体。
+    @keyword-en load-source, import-model
+    @keyword-cn 导入原模型, 导入模型
     """
-    c, (rx, ry, rz) = MUZZLE_CENTER, MUZZLE_RADII
-    ux, uy = (x - c.x) / rx, (y - c.y) / ry
-    uz = math.sqrt(max(0.0, 1.0 - ux * ux - uy * uy))
-    n = Vector((ux / rx, uy / ry, uz / rz)).normalized()
-    return Vector((x, y, c.z + rz * uz)) + n * out
-
-
-def oriented_box(name, center, axes, size, mat):
-    """沿任意 Godot 坐标轴组摆放的长方体（胸前的控制面板等贴表面的零件）。axes 为三根单位向量，size 为全长。
-    @keyword-en oriented-box, surface-detail
-    @keyword-cn 定向盒子, 表面细节
-    """
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    basis = Matrix([G2B @ Vector(a) * s for a, s in zip(axes, size)]).transposed()
-    bmesh.ops.transform(bm, matrix=basis.to_4x4(), verts=bm.verts)
-    obj = kit.mesh_object(name, bm, mat)
-    obj.location = kit.g(center)
+    bpy.ops.import_scene.gltf(filepath=path)
+    obj = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    only(obj)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     return obj
 
 
-def star_prism(name, center, radius, thickness, normal, mat, roll=0.0):
-    """一颗有厚度的五角星（帽徽、装饰），星面朝 normal（Godot 方向），尖朝上。
-    @keyword-en star-prism, star-badge
-    @keyword-cn 五角星, 星星徽章
+def clean_shell(src):
+    """把原模型重新网格化成一张干净的封闭表面（没有贴图），再三角化。减面在它上面做。
+    @keyword-en voxel-remesh, clean-shell
+    @keyword-cn 体素重建, 干净表面
     """
-    bm = bmesh.new()
-    rot = G2B @ frame(normal, roll)
-    ring = []
-    for k in range(10):
-        r = radius if k % 2 == 0 else radius * 0.45
-        a = math.pi / 2 + k * math.pi / 5
-        ring.append(bm.verts.new(rot @ Vector((r * math.cos(a), r * math.sin(a), thickness / 2))))
-    face = bm.faces.new(ring)
-    ext = bmesh.ops.extrude_face_region(bm, geom=[face])
-    moved = [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]
-    bmesh.ops.translate(bm, vec=rot @ Vector((0, 0, -thickness)), verts=moved)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = kit.mesh_object(name, bm, mat)
-    obj.location = kit.g(center)
-    return obj
+    shell = bpy.data.objects.new("Shell", src.data.copy())
+    bpy.context.scene.collection.objects.link(shell)
+    only(shell)
+    remesh = shell.modifiers.new("Remesh", "REMESH")
+    remesh.mode = "VOXEL"
+    remesh.voxel_size = VOXEL
+    remesh.adaptivity = 0.0
+    bpy.ops.object.modifier_apply(modifier=remesh.name)
+    # 抹掉体素的台阶和最细的毛丝沟槽（这些细节由法线贴图补回来），展 UV 时才不会碎成上千片
+    smooth = shell.modifiers.new("Smooth", "SMOOTH")
+    smooth.factor = 0.5
+    smooth.iterations = 4
+    bpy.ops.object.modifier_apply(modifier=smooth.name)
+    triangulate = shell.modifiers.new("Triangulate", "TRIANGULATE")
+    bpy.ops.object.modifier_apply(modifier=triangulate.name)
+    return shell
 
 
-def ray_front(bvh, x, y, origin_z):
-    """从 Godot +z 方向朝 -z 打射线，返回 (命中点 Godot 坐标, 法线 Godot 方向)，没打中返回 None。
-    @keyword-en front-raycast, surface-sample
-    @keyword-cn 正面射线, 表面采样
+def classify(centers):
+    """按三角面中心的位置（原模型坐标）分块，返回 {块名: 布尔数组}。相邻两块在接缝处各多拿一点，互相盖住切口。
+    @keyword-en classify-faces, split-parts
+    @keyword-cn 三角面分块, 拆分部件
     """
-    hit = bvh.ray_cast(kit.g(x, y, origin_z), kit.g(0, 0, -1))
-    if hit[0] is None:
-        return None
-    loc, normal = hit[0], hit[1]
-    return Vector((loc.x, loc.z, -loc.y)), Vector((normal.x, normal.z, -normal.y))
-
-
-def superellipse_ring(y, half_width, depth_front, depth_back, center_z, segments=24, power=2.6):
-    """躯干放样用的圆角截面（Godot 坐标点列），前半可以比后半更饱满；power = 2 时是椭圆。
-    @keyword-en superellipse, loft-section
-    @keyword-cn 圆角截面, 放样截面
-    """
-    pts = []
-    for i in range(segments):
-        a = 2.0 * math.pi * i / segments
-        c, s = math.cos(a), math.sin(a)
-        x = half_width * math.copysign(abs(c) ** (2.0 / power), c)
-        depth = depth_front if s > 0 else depth_back
-        pts.append((x, y, center_z + depth * math.copysign(abs(s) ** (2.0 / power), s)))
-    return pts
-
-
-def loft(name, rings, mat):
-    """把一串同点数的截面（Godot 坐标，自下而上）放样成封口的管状网格。
-    @keyword-en loft-mesh, section-sweep
-    @keyword-cn 截面放样, 管状网格
-    """
-    bm = bmesh.new()
-    vs = [[bm.verts.new(kit.g(p)) for p in ring] for ring in rings]
-    n = len(rings[0])
-    for lower, upper in zip(vs, vs[1:]):
-        for i in range(n):
-            bm.faces.new((lower[i], lower[(i + 1) % n], upper[(i + 1) % n], upper[i]))
-    bm.faces.new(list(reversed(vs[0])))
-    bm.faces.new(vs[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return kit.mesh_object(name, bm, mat)
-
-
-def surface_panel(name, outline, bvh, offset, mat, thickness=0.0, cuts=2):
-    """把一个 Godot (x, y) 平面轮廓从正面投影到躯干表面上，沿法线浮起 offset，做成贴身的布片（海盗围巾）。
-    thickness > 0 时加实体化修改器，边缘在灯光下有阴影线。
-    @keyword-en surface-panel, projected-decal
-    @keyword-cn 贴身衣片, 投影贴片
-    """
-    bm = bmesh.new()
-    face = bm.faces.new([bm.verts.new((x, 0.0, y)) for x, y in outline])
-    bmesh.ops.triangulate(bm, faces=[face])
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    for v in bm.verts:
-        hit = ray_front(bvh, v.co.x, v.co.z, TORSO_Z + 0.6)
-        if hit is None:
-            v.co = kit.g(v.co.x, v.co.z, TORSO_Z + 0.15)
-        else:
-            v.co = kit.g(hit[0] + hit[1] * offset)
-    bm.normal_update()
-    bm.faces.ensure_lookup_table()
-    if bm.faces and bm.faces[0].normal.y > 0:
-        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-    obj = kit.mesh_object(name, bm, mat)
-    if thickness > 0:
-        mod = obj.modifiers.new("Solidify", "SOLIDIFY")
-        mod.thickness = thickness
-        mod.offset = -1.0
-    return obj
-
-
-def cylinder_between(name, start, end, radius, mat, segments=8, radius_end=None):
-    """生成连接两个 Godot 坐标点的圆柱或圆台。
-    @keyword-en cylinder-between, limb-segment
-    @keyword-cn 两点圆柱, 肢体分节
-    """
-    start_v = Vector(start)
-    end_v = Vector(end)
-    direction = end_v - start_v
-    return kit.cylinder(name, radius, direction.length, (start_v + end_v) / 2, axis=direction, mat=mat,
-                        segments=segments, radius_top=radius if radius_end is None else radius_end)
-
-
-def scale_about(obj, center, factor):
-    """把物体以 Godot 坐标 center 为中心整体缩放 factor 倍（改世界矩阵，之后 apply 时写进网格）。
-    @keyword-en scale-about, uniform-scale
-    @keyword-cn 中心缩放, 等比放大
-    """
-    bpy.context.view_layer.update()
-    cb = kit.g(center)
-    obj.matrix_world = Matrix.Translation(cb) @ Matrix.Scale(factor, 4) @ Matrix.Translation(-cb) @ obj.matrix_world
-    return obj
-
-
-def tube_path(name, points, radius, mat):
-    """沿一串 Godot 坐标点的细管（每段一个圆柱，关节处一个小球），用来画嘴巴的线条。
-    @keyword-en tube-path, line-stroke
-    @keyword-cn 折线细管, 线条
-    """
-    parts = []
-    for a, b in zip(points, points[1:]):
-        parts.append(cylinder_between(name, a, b, radius, mat, 6))
-    for p in points:
-        parts.append(kit.sphere(name + "Joint", radius, p, mat, 6, 3))
+    x, y, z = centers[:, 0], centers[:, 1], centers[:, 2]
+    ax = np.abs(x)
+    arm = (z < 0.745) & ((ax > 0.176) | ((ax > 0.156) & (z > 0.60)))
+    # 躯干在袖窿处多留一截袖子根，参差的切口埋进肩头的圆球和上臂里
+    past_armhole = (z < 0.745) & ((ax > 0.198) | ((ax > 0.180) & (z > 0.60)))
+    tail = (y > 0.105) & (z < 0.62)
+    parts = {"Head": (z > NECK_Z - 0.008) & ~arm,
+             "Body": (z < NECK_Z + 0.012) & (z > HIP_Z) & ~past_armhole & ~tail}
+    for side, tag in ((-1.0, "L"), (1.0, "R")):
+        shoulder, elbow, wrist, tip = (np.array((j.x * side, j.y, j.z), dtype=np.float32) for j in ARM_JOINTS)
+        upper, fore, hand = elbow - shoulder, wrist - elbow, tip - wrist
+        upper, fore, hand = upper / np.linalg.norm(upper), fore / np.linalg.norm(fore), hand / np.linalg.norm(hand)
+        # 肘和腕各用一个切面，法线取前后两段方向的平分线
+        past_elbow = (centers - elbow) @ (upper + fore) / np.linalg.norm(upper + fore)
+        past_wrist = (centers - wrist) @ (fore + hand) / np.linalg.norm(fore + hand)
+        mine = arm & (x * side > 0)
+        parts["UpperArm" + tag] = mine & (past_elbow < 0.012)
+        parts["Forearm" + tag] = mine & (past_elbow > -0.012) & (past_wrist < 0.008)
+        parts["Hand" + tag] = mine & (past_wrist > -0.008)
     return parts
 
 
+def make_mesh(name, co, corners, uv, mask, material):
+    """用选中的三角面新建一个网格物体（带原来的 UV；material 给了就挂上）。
+    @keyword-en mesh-from-faces, extract-part
+    @keyword-cn 三角面建网格, 提取部件
+    """
+    tri = corners[mask]
+    used, remap = np.unique(tri, return_inverse=True)
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(used))
+    me.vertices.foreach_set("co", co[used].ravel())
+    me.loops.add(tri.size)
+    me.loops.foreach_set("vertex_index", remap.astype(np.int32).ravel())
+    me.polygons.add(len(tri))
+    me.polygons.foreach_set("loop_start", np.arange(0, tri.size, 3, dtype=np.int32))
+    me.polygons.foreach_set("loop_total", np.full(len(tri), 3, dtype=np.int32))
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv[mask].ravel())
+    me.update()
+    me.validate()
+    me.shade_smooth()
+    if material is not None:
+        me.materials.append(material)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def make_low(low, triangles, cell=None):
+    """把干净表面上切下来的一块减到 triangles 个三角面，重新展 UV；cell 给了就把 UV 缩进三列两行图集里的那一格。
+    @keyword-en decimate-unwrap, low-poly-part
+    @keyword-cn 减面展UV, 低模部件
+    """
+    only(low)
+    mod = low.modifiers.new("Decimate", "DECIMATE")
+    mod.ratio = min(1.0, triangles / len(low.data.polygons))
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(82), island_margin=0.006)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    low.data.shade_smooth()
+    if cell is not None:
+        for corner in low.data.uv_layers[0].data:
+            corner.uv = ((cell[0] + 0.02 + corner.uv[0] * 0.96) / 3.0, (cell[1] + 0.02 + corner.uv[1] * 0.96) / 2.0)
+    return low
+
+
+def bake(high, low, color, normal):
+    """把高模的颜色和表面起伏烘到低模的贴图里（多块共用一张图时不清空已有内容）。
+    @keyword-en bake-maps, high-to-low
+    @keyword-cn 烘焙贴图, 高模到低模
+    """
+    mat = bpy.data.materials.new(low.name + "Bake")
+    mat.use_nodes = True
+    node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    mat.node_tree.nodes.active = node
+    low.data.materials.clear()
+    low.data.materials.append(mat)
+    only(low, high)
+    settings = dict(use_selected_to_active=True, cage_extrusion=0.012, max_ray_distance=0.04, margin=12,
+                    use_clear=False)
+    node.image = color
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, **settings)
+    node.image = normal
+    bpy.ops.object.bake(type="NORMAL", **settings)
+    low.data.materials.clear()
+    bpy.data.materials.remove(mat)
+
+
+def save_image(img, name):
+    """把烘好的贴图存成 art/textures/<name>.png。
+    @keyword-en save-baked, write-texture
+    @keyword-cn 保存烘焙图, 写贴图
+    """
+    img.filepath_raw = os.path.join(kit.TEXTURES_DIR, name + ".png")
+    img.file_format = "PNG"
+    img.save()
+    print("TEXTURE", name, tuple(img.size))
+
+
+def bake_parts(source_path):
+    """导入原模型，分块、减面、烘焙并存好贴图，返回 {块名: (还在原模型坐标里的低模, 贴图名)}。
+    @keyword-en bake-parts, convert-source
+    @keyword-cn 烘焙各块, 转换原模型
+    """
+    src = load_source(source_path)
+    source_material = src.data.materials[0]
+    co, corners, uv = read_triangles(src)
+    masks = classify(co[corners].mean(axis=1))
+    shell = clean_shell(src)
+    shell_co, shell_corners, shell_uv = read_triangles(shell)
+    shell_masks = classify(shell_co[shell_corners].mean(axis=1))
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 2
+    images = {}
+    for key, size in ATLASES.items():
+        color = bpy.data.images.new(key, size, size, alpha=False)
+        color.generated_color = (0.3, 0.3, 0.3, 1.0)
+        normal = bpy.data.images.new(key + "_n", size, size, alpha=False)
+        normal.generated_color = (0.5, 0.5, 1.0, 1.0)
+        normal.colorspace_settings.name = "Non-Color"
+        images[key] = (color, normal)
+    lows = {}
+    for name, mask in masks.items():
+        high = make_mesh(name + "High", co, corners, uv, mask, source_material)
+        key = "boss_head" if name == "Head" else "boss_body" if name == "Body" else "boss_arms"
+        low = make_low(make_mesh(name, shell_co, shell_corners, shell_uv, shell_masks[name], None),
+                       TARGETS[name.rstrip("LR")], ARM_CELLS.get(name))
+        bake(high, low, *images[key])
+        bpy.data.objects.remove(high, do_unlink=True)
+        lows[name] = (low, key)
+    bpy.data.objects.remove(src, do_unlink=True)
+    bpy.data.objects.remove(shell, do_unlink=True)
+    for key, (color, normal) in images.items():
+        save_image(color, key)
+        save_image(normal, key + "_n")
+    return lows
+
+
+# ---------------------------------------------------------------- 笑的表情
+
+def smile_offset(p):
+    """头上一点（原模型坐标）在「笑」这个形变里的位移（原模型单位）：嘴角往上往外提、两腮鼓起往上推、
+    下眼睑往上收（眼睛眯起来）、上眼睑稍微往下压。只动脸的正面，后脑勺不动。
+    眯眼用的是把眼睛中心上下的距离按比例压短，压缩比随距离平滑变化，网格不会翻折。
+    @keyword-en smile-offset, expression-morph
+    @keyword-cn 笑的位移, 表情形变
+    """
+    x, y, z = p
+    front = smoothstep(-0.10, -0.15, y)
+    if front <= 0.0:
+        return Vector((0.0, 0.0, 0.0))
+    d = Vector((0.0, 0.0, 0.0))
+    for cx, cz in MOUTH_CORNERS:
+        side = 1.0 if cx > 0 else -1.0
+        w = math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2 * 0.022 ** 2))
+        d += Vector((side * 0.004, 0.002, 0.012)) * w
+        w = math.exp(-((x - cx * 1.65) ** 2 + (z - 0.832) ** 2) / (2 * 0.03 ** 2))
+        d += Vector((side * 0.003, -0.004, 0.008)) * w
+    for ex, ez in EYE_CENTERS:
+        across = 1.0 - smoothstep(0.022, 0.048, abs(x - ex))
+        if across <= 0.0:
+            continue
+        reach = 0.05
+        if ez - reach < z < ez:
+            u = ez - z
+            d.z += (u - u * (0.42 + 0.58 * smoothstep(0.0, reach, u))) * across
+        elif ez < z < ez + reach:
+            u = z - ez
+            d.z -= (u - u * (0.82 + 0.18 * smoothstep(0.0, reach, u))) * across
+    return d * front
+
+
+def add_smile(head):
+    """给头加一个叫 Smile 的形态键（导出成 glTF 的变形目标），游戏里从 0 推到 1 就是咧嘴笑。
+    @keyword-en smile-shape-key, morph-target
+    @keyword-cn 笑的形态键, 变形目标
+    """
+    head.shape_key_add(name="Basis", from_mix=False)
+    smile = head.shape_key_add(name="Smile", from_mix=False)
+    # set_origin 之后物体位置就是头部中心（Blender 坐标），矩阵这时还没刷新，直接读 location
+    origin = head.location.copy()
+    moved = 0
+    for v, key in zip(head.data.vertices, smile.data):
+        source = (origin + v.co - OFFSET) / SCALE
+        offset = smile_offset(source)
+        if offset.length > 1e-6:
+            moved += 1
+        key.co = v.co + offset * SCALE
+    print("SMILE vertices moved", moved)
+
+
+# ---------------------------------------------------------------- 摆成游戏用的节点
+
+def unit_segment(obj, start, end, length):
+    """把手臂的一段摆成游戏用的样子：沿 Godot 本地 Y 轴、原点居中，start→end 这一段正好占 -0.5..0.5。
+    朝向用和游戏里 _place_segment 相同的「从 +Y 到骨头方向的最短旋转」反过来算，A 字站姿下摆回去和原模型一致。
+    粗细按 length ÷ 原长 的开方略微加粗一点，拉长之后不至于显得太细。
+    @keyword-en unit-arm-segment, canonical-bone
+    @keyword-cn 单位手臂段, 规范骨段
+    """
+    a, b = to_game(start), to_game(end)
+    direction = (b - a).normalized()
+    back = Vector((0, 1, 0)).rotation_difference(direction).inverted().to_matrix()
+    thick = math.sqrt(length / (b - a).length)
+    squash = Matrix.Diagonal(Vector((thick, 1.0 / (b - a).length, thick)))
+    place(obj, to_blender_matrix())
+    place(obj, godot_matrix(squash @ back) @ Matrix.Translation(-kit.g((a + b) / 2)))
+    return obj
+
+
+def flat_hand(obj, wrist, tip, side):
+    """把一只手摆成平放在桌上的样子（Godot 本地坐标）：手背朝上、手指朝 +Z（玩家那边）、掌心中点在原点上方。
+    返回手腕在这个坐标系里的位置。
+    @keyword-en flat-hand, palm-down
+    @keyword-cn 平放的手, 掌心朝下
+    """
+    place(obj, to_blender_matrix())
+    pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in obj.data.vertices], dtype=np.float64)
+    w, t = np.array(to_game(wrist)), np.array(to_game(tip))
+    forward = (t - w) / np.linalg.norm(t - w)
+    centered = pts - pts.mean(0)
+    # 手最薄的方向就是手掌的法线；A 字站姿下手背朝外上方
+    _, _, axes = np.linalg.svd(centered - np.outer(centered @ forward, forward), full_matrices=False)
+    up = axes[1] - forward * (axes[1] @ forward)
+    up /= np.linalg.norm(up)
+    if up @ np.array((side, 1.0, 0.0)) < 0:
+        up = -up
+    right = np.cross(up, forward)
+    basis = Matrix((Vector(right), Vector(up), Vector(forward)))
+    local = (pts - w) @ np.array(basis).T
+    palm = Vector((0.0, float(local[:, 1].min()), float((local[:, 2].min() + local[:, 2].max()) / 2)))
+    place(obj, godot_matrix(basis) @ Matrix.Translation(-kit.g(Vector(w))))
+    place(obj, Matrix.Translation(-kit.g(palm)))
+    return -palm
+
+
+def chair_half_width(y):
+    """红皮椅靠背在高度 y 处的半宽：两侧往上略微外张，顶上收成一道圆弧。
+    @keyword-en chair-outline, backrest-width
+    @keyword-cn 椅背轮廓, 靠背宽度
+    """
+    bottom, shoulder, top = -0.44, 0.72, 1.08
+    if y <= shoulder:
+        return 0.50 + 0.07 * smoothstep(bottom, shoulder, y)
+    t = min(1.0, (y - shoulder) / (top - shoulder))
+    return 0.57 * math.sqrt(max(0.0, 1.0 - t * t))
+
+
 def build_chair(mats):
-    """构建灰绿布面扶手椅，靠背带细滚边和绗缝扣。
+    """构建铆钉红皮椅：深色木框、菱形拉扣的皮面靠背、沿边一圈黄铜钉，皮面坐垫和扶手。
     @keyword-en dealer-chair, armchair
     @keyword-cn 行刑人椅子, 扶手椅
     """
-    fabric, yellow = mats["chair_fabric"], mats["toy_yellow"]
-    parts = [kit.box("ChairBack", (0.98, 1.42, 0.16), (0, 0.27, -1.7), fabric, bevel=0.06),
-             kit.cylinder("ChairRoll", 0.085, 1.0, (0, 0.99, -1.68), "x", fabric, 16),
-             kit.box("ChairSeat", (0.98, 0.18, 0.7), (0, -0.48, -1.36), fabric, bevel=0.05)]
+    leather, wood, brass = mats["chair_leather"], mats["chair_wood"], mats["brass"]
+    # 木框：靠背轮廓挤出的一块厚板
+    heights = [-0.44 + 1.16 * i / 12 for i in range(13)] + [0.72 + 0.36 * math.sin(math.pi / 2 * i / 12)
+                                                           for i in range(1, 13)]
+    outline = [(chair_half_width(y), y) for y in heights]
+    outline = outline + [(-x, y) for x, y in reversed(outline[:-1])]
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new(kit.g(x, y, -1.64)) for x, y in outline])
+    ext = bmesh.ops.extrude_face_region(bm, geom=[face])
+    bmesh.ops.translate(bm, vec=kit.g(0, 0, -0.16), verts=[e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    frame_obj = kit.mesh_object("ChairFrame", bm, wood)
+    kit.add_bevel(frame_obj, 0.012)
+    parts = [frame_obj]
+
+    # 皮面：比木框小一圈的网格，四周收进木框，中间按菱形格一格格鼓起来
+    cols, rows, inset = 44, 60, 0.06
+    y_low, y_high = -0.44 + inset, 1.08 - inset - 0.03
+    tuft_x, tuft_y = 0.25, 0.29
+
+    def cushion(u, v):
+        y = y_low + (y_high - y_low) * v
+        half = max(0.02, chair_half_width(y) - inset)
+        x = u * half
+        edge = (1.0 - abs(u) ** 6) * (1.0 - abs(2.0 * v - 1.0) ** 10)
+        a, b = x / tuft_x, (y - 0.3) / tuft_y
+        pillow = math.sqrt(abs(math.sin(math.pi * (a + b)) * math.sin(math.pi * (a - b))))
+        return x, y, -1.645 + edge * (0.05 + 0.04 * pillow)
+
+    bm = bmesh.new()
+    grid = [[bm.verts.new(kit.g(*cushion(-1.0 + 2.0 * i / cols, j / rows))) for i in range(cols + 1)]
+            for j in range(rows + 1)]
+    for j in range(rows):
+        for i in range(cols):
+            bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    if sum(f.normal.y for f in bm.faces) > 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    parts.append(kit.mesh_object("ChairCushion", bm, leather))
+
+    # 拉扣落在菱形格的交点上；黄铜钉沿皮面外沿排一圈
+    for k1 in range(-6, 7):
+        for k2 in range(-6, 7):
+            x, y = tuft_x * (k1 + k2) / 2, 0.3 + tuft_y * (k1 - k2) / 2
+            if y_low + 0.08 < y < y_high - 0.06 and abs(x) < chair_half_width(y) - inset - 0.07:
+                parts.append(kit.sphere("ChairButton", 0.016, (x, y, -1.588), leather, 8, 4, scale=(1, 1, 0.55)))
+    rim = [(chair_half_width(y) - 0.03, y) for y in heights if y > -0.3]
+    rim = rim + [(-x, y) for x, y in reversed(rim[:-1])]
+    travelled = 0.0
+    for (x0, y0), (x1, y1) in zip(rim, rim[1:]):
+        step = math.hypot(x1 - x0, y1 - y0)
+        while travelled <= step:
+            t = travelled / step
+            parts.append(kit.sphere("ChairStud", 0.011, (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, -1.636), brass, 8, 4,
+                                    scale=(1, 1, 0.6)))
+            travelled += 0.052
+        travelled -= step
+
+    parts.append(kit.box("ChairSeat", (1.0, 0.18, 0.7), (0, -0.48, -1.36), leather, bevel=0.05))
     for s in (-1, 1):
-        parts.append(kit.sphere("ChairFinial", 0.053, (s * 0.5, 0.99, -1.68), fabric, 14, 7))
-        parts.append(kit.box("ChairArm", (0.14, 0.34, 0.62), (s * 0.5, -0.24, -1.36), fabric, bevel=0.05))
-        parts.append(kit.cylinder("ChairArmRoll", 0.08, 0.64, (s * 0.5, -0.07, -1.36), "z", fabric, 14))
-    # 靠背正面一排浅色绗缝扣
-    for x in (-0.28, 0.0, 0.28):
-        for y in (0.25, 0.6):
-            parts.append(kit.sphere("ChairButton", 0.018, (x, y, -1.618), yellow, 8, 4, scale=(1, 1, 0.5)))
+        parts.append(kit.box("ChairArm", (0.14, 0.34, 0.62), (s * 0.52, -0.24, -1.36), wood, bevel=0.03))
+        parts.append(kit.cylinder("ChairArmRoll", 0.085, 0.62, (s * 0.52, -0.07, -1.36), "z", leather, 16))
+        parts.append(kit.cylinder("ChairArmCap", 0.07, 0.012, (s * 0.52, -0.07, -1.046), "z", wood, 16))
+        parts.append(kit.sphere("ChairArmStud", 0.016, (s * 0.52, -0.07, -1.04), brass, 10, 5, scale=(1, 1, 0.6)))
     chair = kit.join(parts, "Chair")
     kit.box_uv(chair, 0.6)
-    kit.smooth(chair, 40)
+    kit.smooth(chair, 50)
     kit.set_origin(chair, (0, 0, -1.65))
     return chair
 
 
-def build_body(mats):
-    """构建衬衣和马甲包覆的躯干，给独立胸针提供表面采样。
-    返回 (身子, 射线树)，射线树给装扮零件贴身体表面用。
-    @keyword-en dealer-body, waistcoat
-    @keyword-cn 庄家躯干, 马甲
+def build_watch(mats):
+    """构建第三局扣在桌上的黄铜怀表。
+    @keyword-en pocket-watch, dealer-accessories
+    @keyword-cn 怀表, 庄家配饰
     """
-    sections = [
-        (-0.40, 0.26, 0.20, 0.18, TORSO_Z - 0.02),
-        (-0.22, 0.31, 0.26, 0.21, TORSO_Z - 0.02),
-        (0.00, 0.33, 0.29, 0.22, TORSO_Z - 0.01),
-        (0.20, 0.33, 0.28, 0.21, TORSO_Z),
-        (0.40, 0.31, 0.24, 0.19, TORSO_Z),
-        (0.55, 0.29, 0.19, 0.16, TORSO_Z + 0.01),
-        (0.66, 0.23, 0.15, 0.14, TORSO_Z + 0.03),
-        (0.76, 0.14, 0.11, 0.10, TORSO_Z + 0.05),
-        (0.83, 0.05, 0.05, 0.05, TORSO_Z + 0.06),
-    ]
-    torso = loft("Torso", [superellipse_ring(*s, segments=28, power=2.0) for s in sections], mats["vest"])
-    bm = bmesh.new()
-    bm.from_mesh(torso.data)
-    bm.transform(torso.matrix_world)
-    bvh = BVHTree.FromBMesh(bm)
-    bm.free()
-    parts = [torso, surface_panel("ShirtFront", [(-0.115, 0.69), (0.115, 0.69), (0.058, 0.41), (0, 0.31),
-                                                 (-0.055, 0.44)], bvh, 0.008, mats["shirt"], 0.005)]
-    for x in (-0.36, 0.36):
-        parts.append(blob("Shoulder", (x * 0.92, 0.6, -1.29), (0.1, 0.1, 0.1), mats["shirt"], segments=14, rings=7))
-    for y in (0.12, 0.22, 0.32):
-        p, n = ray_front(bvh, 0.025, y, TORSO_Z + 0.6)
-        parts.append(blob("VestButton", p + n * 0.009, (0.013, 0.013, 0.007), mats["brass"], n, segments=10, rings=5))
-    body = kit.join(parts, "Body")
-    kit.box_uv(body, 0.5)
-    kit.smooth(body, 60)
-    kit.set_origin(body, (0, 0, 0))
-    return body, bvh
-
-
-def build_head(mats):
-    """构建浣熊头，带浅口鼻、深色眼罩与独立眼睛高光节点。
-    @keyword-en dealer-head, raccoon-mask
-    @keyword-cn 庄家头部, 浣熊眼罩
-    """
-    c = HEAD_CENTER
-    parts = [blob("Skull", c, HEAD_RADII, mats["fur"], segments=32, rings=16),
-             blob("Muzzle", c + MUZZLE_CENTER, MUZZLE_RADII, mats["fur_light"], segments=20, rings=10),
-             blob("Nose", c + muzzle_point(0.0, -0.035, -0.006), (0.034, 0.024, 0.022), mats["nose"], (0, 0.3, 1),
-                  segments=14, rings=7)]
-    smile = [c + muzzle_point(x, -0.081 + x * 0.11, 0.002) for x in (-0.043, -0.025, 0, 0.025, 0.046)]
-    parts += tube_path("Mouth", smile, 0.004, mats["nose"])
-    for side in (-1, 1):
-        normal = Vector((side * 0.28, 0.14, 1.0))
-        ear = c + Vector((side * 0.157, 0.148, -0.025))
-        parts.append(blob("Ear", ear, (0.067, 0.087, 0.042), mats["fur"], normal, roll=side * -0.28))
-        parts.append(blob("EarInner", ear + normal.normalized() * 0.029, (0.045, 0.065, 0.016), mats["raccoon_mask"],
-                          normal, roll=side * -0.28))
-        point, n = head_point(side * 0.093, 0.017)
-        parts.append(blob("EyeMask", c + point - n * 0.013, (0.083, 0.049, 0.028), mats["raccoon_mask"], n,
-                          roll=side * -0.17, segments=20, rings=10))
-        point, n = head_point(side * 0.093, 0.090)
-        parts.append(blob("Eyebrow", c + point - n * 0.008, (0.063, 0.018, 0.019), mats["fur_light"], n,
-                          roll=side * -0.16))
-    eye_centers = []
-    for ex, ey in EYES:
-        p, n = head_point(ex, ey)
-        center = c + p + n * 0.012
-        parts.append(blob("Eye", center, (0.022, 0.026, 0.018), mats["bear_eye"], n, segments=16, rings=8))
-        eye_centers.append((center, n))
-    for p in parts:
-        scale_about(p, c, HEAD_SCALE)
-        kit.box_uv(p, 0.5)
-    head = kit.join(parts, "Head")
-    kit.smooth(head, 60)
-    kit.set_origin(head, HEAD_CENTER)
-    for name, (center, n) in zip(("PupilL", "PupilR"), eye_centers):
-        spot = c + (center + frame(n) @ Vector((0.011, 0.014, 0.017)) - c) * HEAD_SCALE
-        pupil = kit.sphere(name, 0.0085 * HEAD_SCALE, spot, mats["pupil"], segments=10, rings=5)
-        kit.set_origin(pupil, spot)
-        kit.parent(pupil, head)
-
-    return head
-
-
-def build_accessories(mats, bvh):
-    """构建贴合衣襟的铜胸针、桌上的怀表。
-    @keyword-en dealer-accessories, pocket-watch
-    @keyword-cn 庄家配饰, 怀表
-    """
-    p, n = ray_front(bvh, 0.164, 0.53, TORSO_Z + 0.6)
-    badge_center = p + n * 0.021
-    badge = kit.join([blob("BadgeBase", badge_center, (0.040, 0.044, 0.009), mats["brass"], n),
-                       star_prism("BadgeStar", badge_center + n * 0.009, 0.026, 0.004, n, mats["raccoon_mask"])], "Brooch")
-    kit.set_origin(badge, badge_center)
     watch = kit.join([
         kit.cylinder("WatchCase", 0.057, 0.023, (0, 0.015, 0), "y", mats["brass"], 24),
-        kit.cylinder("WatchFace", 0.045, 0.006, (0, 0.029, 0), "y", mats["shirt"], 24),
-        kit.box("WatchHand", (0.007, 0.004, 0.036), (0, 0.033, -0.011), mats["raccoon_mask"], rot=(0, 0.48, 0)),
+        kit.cylinder("WatchFace", 0.045, 0.006, (0, 0.029, 0), "y", mats["boss_shirt"], 24),
+        kit.box("WatchHand", (0.007, 0.004, 0.036), (0, 0.033, -0.011), mats["plastic_black"], rot=(0, 0.48, 0)),
         kit.sphere("WatchCrown", 0.012, (0, 0.013, -0.057), mats["brass"], 10, 6),
     ], "Watch")
     kit.set_origin(watch, (0, 0, 0))
-    return {"Brooch": badge, "Watch": watch}
+    return watch
 
 
-def build_hand(name, center, mats):
-    """构建一只平放在桌上的圆爪子：扁圆的爪子、前面三个小肉球似的趾头，后面一截手腕接前臂。
-    @keyword-en paw, open-hand
-    @keyword-cn 熊爪, 张开的手
+def assemble(lows, mats):
+    """把烘好的各块摆成游戏用的节点：头、躯干（带肩头圆球）、单位长度的手臂段、肘部圆球、平放的手、握枪的手、
+    眼睛高光和五角星的定位点，再加上红皮椅和怀表。返回 (节点表, 游戏脚本要用的坐标表)。
+    @keyword-en assemble-dealer, game-nodes
+    @keyword-cn 组装庄家, 游戏节点
     """
-    c = Vector(center)
-    parts = [blob("Paw", c + Vector((0, 0.032, 0.008)), (0.074, 0.08, 0.04), mats["fur"], (0, 1, 0), segments=16,
-                  rings=8)]
-    for k, dx in enumerate((-0.034, 0.0, 0.034)):
-        parts.append(blob("Toe", c + Vector((dx * 1.15, 0.035 + (0.004 if k == 1 else 0.0), 0.074)), (0.025, 0.025, 0.022),
-                          mats["fur"], (0, 1, 0), segments=10, rings=5))
-    parts.append(cylinder_between("Wrist", c + Vector((0, 0.03, -0.075)), c + Vector((0, 0.03, -0.01)), 0.07,
-                                  mats["fur"], 12, 0.066))
-    for p in parts:
-        kit.box_uv(p, 0.5)
-    hand = kit.join(parts, name)
-    kit.smooth(hand, 60)
-    kit.set_origin(hand, center)
-    return hand
+    scene = bpy.context.scene
+    for low, key in lows.values():
+        low.data.materials.append(mats[key])
+    head = place(lows["Head"][0], to_blender_matrix())
+    kit.set_origin(head, to_game(HEAD_PIVOT))
+    add_smile(head)
+    body_parts = [place(lows["Body"][0], to_blender_matrix())]
+    objects = {"Chair": build_chair(mats), "Head": head, "Watch": build_watch(mats)}
+    shoulders, wrists, fist_wrists = [], [], []
+    for side, tag in ((-1.0, "L"), (1.0, "R")):
+        shoulder, elbow, wrist, tip = (Vector((j.x * side, j.y, j.z)) for j in ARM_JOINTS)
+        shoulders.append(to_game(shoulder))
+        body_parts.append(kit.sphere("Shoulder", 0.105, to_game(shoulder) + Vector((-side * 0.02, 0, 0)),
+                                     mats["boss_shirt"], 16, 8))
+        objects["UpperArm" + tag] = unit_segment(lows["UpperArm" + tag][0], shoulder, elbow, ARM_LENGTHS[0])
+        objects["Forearm" + tag] = unit_segment(lows["Forearm" + tag][0], elbow, wrist, ARM_LENGTHS[1])
+        elbow_ball = kit.sphere("Elbow" + tag, 0.098, (0, 0, 0), mats["boss_shirt"], 16, 8)
+        kit.apply_all(elbow_ball)
+        objects["Elbow" + tag] = elbow_ball
+        hand = lows["Hand" + tag][0]
+        wrists.append(flat_hand(hand, wrist, tip, side))
+        objects["Hand" + tag] = hand
+        grip = bpy.data.objects.new("Grip" + tag, hand.data.copy())
+        scene.collection.objects.link(grip)
+        place(grip, godot_matrix(DRAPE, DRAPE_OFFSET))
+        fist_wrists.append(DRAPE @ wrists[-1] + DRAPE_OFFSET)
+        objects["Grip" + tag] = grip
+    objects["Body"] = kit.join(body_parts, "Body")
+    kit.set_origin(objects["Body"], (0, 0, 0))
+    for obj in objects.values():
+        if obj.data.shape_keys is None:
+            obj.data.shade_smooth()
+
+    # 眼睛高光：贴着眼球表面的两个小亮点，游戏里用它的颜色提示轮到谁、是否晕倒
+    for name, (x, z) in zip(("PupilL", "PupilR"), EYE_GLINTS):
+        hit = head.ray_cast(head.matrix_world.inverted() @ kit.g(to_game((x, -0.6, z))), Vector((0, 1, 0)))
+        spot = (head.matrix_world @ hit[1]) + Vector((0, -0.004, 0))
+        spot = Vector((spot.x, spot.z, -spot.y))
+        glint = kit.sphere(name, 0.0075, spot, mats["pupil"], 10, 5)
+        kit.set_origin(glint, spot)
+        kit.parent(glint, head)
+    # 五角星烘在躯干的贴图里，这里只留一个定位点：庄家受击后伸手扶正胸针时手往这里去
+    hit = objects["Body"].ray_cast(kit.g(to_game((BADGE[0], -0.6, BADGE[1]))), Vector((0, 1, 0)))
+    badge = bpy.data.objects.new("Brooch", None)
+    scene.collection.objects.link(badge)
+    badge.location = hit[1]
+    objects["Brooch"] = badge
+    points = {"HEAD_POS": to_game(HEAD_PIVOT), "SHOULDERS": shoulders, "OPEN_WRIST": wrists, "FIST_WRIST": fist_wrists}
+    return objects, points
 
 
-# 手臂两段长度和肘部弯曲方向，必须和 scripts/table_scene.gd 的 UPPER_ARM / FOREARM / ELBOW_POLES 一致
-#: 与游戏场景一致的上臂长度
-#: @keyword-en upper-arm, art
-#: @keyword-cn 上臂长度, 美术资源
-UPPER_ARM = 0.48
-#: 与游戏场景一致的前臂长度
-#: @keyword-en forearm, art
-#: @keyword-cn 前臂长度, 美术资源
-FOREARM = 0.5
-#: 两侧肩部在Godot坐标中的位置
-#: @keyword-en shoulder-points, art
-#: @keyword-cn 肩部位置, 美术资源
-SHOULDERS = ((-0.36, 0.62, -1.28), (0.36, 0.62, -1.28))
-#: 与游戏场景一致的肘部弯曲方向
-#: @keyword-en elbow-poles, art
-#: @keyword-cn 肘部方向, 美术资源
-ELBOW_POLES = ((-0.8, -1.0, -0.25), (0.8, -1.0, -0.25))
-# 握拳爪子里被握住的杆的半径；手腕（前臂末端）在握拳爪子本地坐标里的位置，和 table_scene.gd 的 FIST_WRIST 一致
-#: 握拳爪子包裹的握持杆半径
-#: @keyword-en fist-bar, art
-#: @keyword-cn 握杆半径, 美术资源
-FIST_BAR = 0.032
-#: 握拳爪子连接前臂的局部腕点
-#: @keyword-en fist-wrist, art
-#: @keyword-cn 握拳腕点, 美术资源
-FIST_WRIST = (0.0, -0.085, -0.062)
-
-
-def build_arm_segment(name, profile, mats):
-    """手臂的一段（上臂或前臂）：沿本地 Y 轴长 1 米、原点居中的毛绒圆管，-y 端是近端（肩或肘）。
-    游戏每帧把它拉伸到两个关节之间。
-    @keyword-en arm-segment, unit-sleeve
-    @keyword-cn 手臂分段, 单位袖管
-    """
-    material = mats["shirt" if name.startswith("UpperArm") else "fur"]
-    arm = kit.lathe(name, profile, (0, 0, 0), "y", material, segments=16)
-    kit.box_uv(arm, 0.5)
-    kit.smooth(arm, 40)
-    kit.set_origin(arm, (0, 0, 0))
-    return arm
-
-
-def build_elbow(name, mats):
-    """肘关节：一个毛绒球，游戏每帧放到肘部，盖住上臂和前臂的接缝。
-    @keyword-en elbow-joint, sleeve-ball
-    @keyword-cn 肘关节, 关节球
-    """
-    elbow = kit.sphere(name, 0.09, (0, 0, 0), mats["fur"], segments=14, rings=7)
-    kit.apply_all(elbow)
-    kit.box_uv(elbow, 0.5)
-    return elbow
-
-
-def build_fist(name, side, mats):
-    """握拳的爪子（握枪用）：一个圆滚滚的爪子把一根沿本地 X 轴、半径 FIST_BAR 的杆整个包住，原点在杆的中心；
-    侧面一个拇指小球（side 决定在 ±X 哪边），手腕朝下后方，末端在 FIST_WRIST。
-    @keyword-en gripping-fist, gun-grip-paw
-    @keyword-cn 握拳手, 握枪爪子
-    """
-    parts = [blob("Mitt", (0, -0.004, -0.008), (0.072, 0.072, 0.064), mats["fur"], segments=16, rings=8),
-             blob("Thumb", (side * 0.058, -0.024, 0.026), (0.025, 0.027, 0.025), mats["fur"], segments=10, rings=5),
-             cylinder_between("Wrist", (0, -0.04, -0.04), FIST_WRIST, 0.066, mats["fur"], 12, 0.07)]
-    for p in parts:
-        kit.box_uv(p, 0.5)
-    fist = kit.join(parts, name)
-    kit.smooth(fist, 60)
-    kit.set_origin(fist, (0, 0, 0))
-    return fist
-
+# ---------------------------------------------------------------- 预览和入口
 
 def solve_elbow(shoulder, wrist, pole):
     """两段手臂的解析 IK（和 table_scene.gd 的 _solve_arm 同一算法）：返回肘部位置，够不着时沿直线拉长。
     @keyword-en two-bone-ik, elbow-solve
     @keyword-cn 两段IK, 肘部求解
     """
+    upper, fore = ARM_LENGTHS
     s, w, pole = Vector(shoulder), Vector(wrist), Vector(pole)
     to = w - s
     d = to.length
     direction = to / d
-    if d >= UPPER_ARM + FOREARM:
-        return s + direction * UPPER_ARM * d / (UPPER_ARM + FOREARM)
-    cos_a = max(-1.0, min(1.0, (UPPER_ARM ** 2 + d * d - FOREARM ** 2) / (2 * UPPER_ARM * d)))
+    if d >= upper + fore:
+        return s + direction * upper * d / (upper + fore)
+    cos_a = max(-1.0, min(1.0, (upper ** 2 + d * d - fore ** 2) / (2 * upper * d)))
     perp = (pole - direction * direction.dot(pole)).normalized()
-    return s + direction * UPPER_ARM * cos_a + perp * UPPER_ARM * math.sqrt(1 - cos_a * cos_a)
+    return s + direction * upper * cos_a + perp * upper * math.sqrt(1 - cos_a * cos_a)
 
 
 def place_segment(obj, start, end):
@@ -537,102 +688,55 @@ def place_segment(obj, start, end):
     obj.scale = (1.0, 1.0, (b - a).length)
 
 
-def reset_transform(obj):
-    """把物体恢复到导出所需的原点、零旋转、单位缩放。
-    @keyword-en reset-transform, export-ready
-    @keyword-cn 重置变换, 导出就绪
-    """
-    obj.location = (0, 0, 0)
-    obj.rotation_euler = (0, 0, 0)
-    obj.scale = (1, 1, 1)
-
-
-
-
-
-def render_previews(objects):
-    """渲染三个阶段的玩家视角和头部特写，以及握拳爪子检查图。
+def render_previews(objects, points):
+    """渲染检查图：双手搭在桌边的玩家视角、头部正面，以及平放的手和握枪的手。
     @keyword-en dealer-previews, visual-inspection
     @keyword-cn 行刑人预览, 视觉检查
     """
-    posed = []
-    for i, side in enumerate("LR"):
-        wrist = Vector(((-0.3, 0.3)[i], 0.04, -0.82))
-        elbow = solve_elbow(SHOULDERS[i], wrist, ELBOW_POLES[i])
-        place_segment(objects["UpperArm" + side], SHOULDERS[i], elbow)
-        place_segment(objects["Forearm" + side], elbow, wrist)
-        objects["Elbow" + side].location = kit.g(elbow)
-        posed += [objects["UpperArm" + side], objects["Forearm" + side], objects["Elbow" + side]]
-    for side in "LR":
-        objects["Grip" + side].hide_render = True
-    for form in (1, 2, 3):
-        objects["Watch"].hide_render = form != 3
-        objects["Watch"].location = kit.g(0.36, 0.01, -0.55)
-        kit.render_preview("dealer/player_view_form%d.png" % form, direction=(0, 0.30, 2.30), target=(0, 0.68, -1.1),
-                           distance=2.6, fov=56, resolution=(768, 512))
-    for obj in posed:
-        reset_transform(obj)
-
-    head_parts = {objects["Head"]} | set(objects["Head"].children)
+    for i, tag in enumerate("LR"):
+        hand = Vector(((-0.3, 0.3)[i], 0.015, -0.74))
+        wrist = hand + points["OPEN_WRIST"][i]
+        elbow = solve_elbow(points["SHOULDERS"][i], wrist, ELBOW_POLES[i])
+        place_segment(objects["UpperArm" + tag], points["SHOULDERS"][i], elbow)
+        place_segment(objects["Forearm" + tag], elbow, wrist)
+        objects["Elbow" + tag].location = kit.g(elbow)
+        objects["Hand" + tag].location = kit.g(hand)
+        objects["Grip" + tag].hide_render = True
+    objects["Watch"].location = kit.g(0.12, 0.004, -0.71)
+    kit.render_preview("dealer/player_view.png", direction=(0, 0.30, 2.30), target=(0, 0.5, -1.1), distance=2.6, fov=56,
+                       resolution=(768, 512))
+    kit.render_preview("dealer/head_front.png", direction=(0, 0.02, 1.0), target=to_game(HEAD_PIVOT), distance=1.5,
+                       fov=30, resolution=(640, 640), objs=[objects["Head"]])
+    objects["Head"].data.shape_keys.key_blocks["Smile"].value = 1.0
+    kit.render_preview("dealer/head_smile.png", direction=(0, 0.02, 1.0), target=to_game(HEAD_PIVOT), distance=1.5,
+                       fov=30, resolution=(640, 640), objs=[objects["Head"]])
+    objects["Head"].data.shape_keys.key_blocks["Smile"].value = 0.0
     for obj in bpy.context.scene.objects:
-        if obj not in head_parts:
-            obj.hide_render = True
-    for form in (1, 2, 3):
-        objects["Watch"].hide_render = form != 3
-        objects["Watch"].location = kit.g(0.36, 0.01, -0.55)
-        kit.render_preview("dealer/head_form%d.png" % form, direction=(0.55, 0.12, 1.0), target=(0, 1.06, -1.15),
-                           distance=1.25, fov=34, resolution=(640, 640), objs=[objects["Head"]])
-    kit.render_preview("dealer/head_front.png", direction=(0, 0.02, 1.0), target=(0, 1.0, -1.13),
-                       distance=1.0, fov=30, resolution=(640, 640), objs=[objects["Head"]])
-    for obj in head_parts:
-        obj.hide_render = True
-    objects["GripR"].hide_render = False
-    bar = kit.cylinder("PreviewBar", FIST_BAR, 0.24, (0, 0, 0), "x", kit.material("metal_dark", (0.15, 0.15, 0.17)))
-    kit.render_preview("dealer/fist.png", direction=(0.5, 0.35, 1.0), target=(0, -0.02, 0), distance=0.42,
-                       fov=35, resolution=(640, 512), objs=[objects["GripR"], bar])
-    bpy.data.objects.remove(bar, do_unlink=True)
-    for obj in bpy.context.scene.objects:
-        obj.hide_render = False
-
-
-def print_statistics(objects):
-    """打印各逻辑节点与头部子节点的三角面数统计。
-    @keyword-en dealer-statistics, triangle-budget
-    @keyword-cn 行刑人统计, 三角面预算
-    """
-    for name, obj in objects.items():
-        print(f"TRIS {name} {kit.triangle_count([obj])}")
-        for child in obj.children:
-            print(f"TRIS {name}/{child.name} {kit.triangle_count([child])}")
+        obj.hide_render = not obj.name.startswith(("Hand", "Grip"))
+    for i, tag in enumerate("LR"):
+        objects["Grip" + tag].location = kit.g((-0.3, 0.3)[i], 0.015, -0.3)
+    kit.render_preview("dealer/hands.png", direction=(0.0, 1.0, 0.7), target=(0, 0.0, -0.5), distance=1.6, fov=40,
+                       resolution=(768, 512))
 
 
 def main():
-    """重置场景、构建全部节点、导出 GLB 并生成预览。
+    """重置场景，把原模型转成各块并烘好贴图，组装成游戏节点导出，打印要同步到游戏脚本的坐标，最后渲染预览。
     @keyword-en build-dealer, export-dealer
     @keyword-cn 构建行刑人, 导出行刑人
     """
+    source_path = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else SOURCE
     kit.reset_scene()
-    mats = create_materials()
-    body, bvh = build_body(mats)
-    objects = {
-        "Chair": build_chair(mats),
-        "Body": body,
-        **build_accessories(mats, bvh),
-        "Head": build_head(mats),
-        "HandL": build_hand("HandL", (-0.3, 0.015, -0.74), mats),
-        "HandR": build_hand("HandR", (0.3, 0.015, -0.74), mats),
-        "GripL": build_fist("GripL", 1, mats),
-        "GripR": build_fist("GripR", -1, mats),
-    }
-    upper = [(0.088, -0.5), (0.087, -0.25), (0.085, 0.0), (0.083, 0.25), (0.082, 0.5)]
-    fore = [(0.082, -0.5), (0.08, -0.25), (0.078, 0.0), (0.075, 0.25), (0.072, 0.5)]
-    for side in "LR":
-        objects["UpperArm" + side] = build_arm_segment("UpperArm" + side, upper, mats)
-        objects["Forearm" + side] = build_arm_segment("Forearm" + side, fore, mats)
-        objects["Elbow" + side] = build_elbow("Elbow" + side, mats)
-    print_statistics(objects)
+    lows = bake_parts(source_path)
+    objects, points = assemble(lows, create_materials())
+    for name, value in points.items():
+        rounded = [tuple(round(c, 3) for c in v) for v in value] if isinstance(value, list) else tuple(
+            round(c, 3) for c in value)
+        print(name, rounded)
+    for name, obj in objects.items():
+        if obj.type == "MESH":
+            print(f"TRIS {name} {kit.triangle_count([obj])}")
     kit.export_glb(list(objects.values()), "dealer.glb")
-    render_previews(objects)
+    render_previews(objects, points)
 
 
 if __name__ == "__main__":
